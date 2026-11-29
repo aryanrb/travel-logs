@@ -6,6 +6,15 @@ RETURNING *;
 -- name: GetUserByEmail :one
 SELECT * FROM users WHERE email = @email;
 
+-- name: UpsertGoogleUser :one
+-- Google sign-in is login-or-signup in one step: a new email creates a user
+-- (no password; name/photo seeded from the verified Google profile), an existing
+-- email just returns the row untouched (the no-op SET lets RETURNING fire).
+INSERT INTO users (email, password_hash, name, photo_url)
+VALUES (@email, '', @name, @photo_url)
+ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+RETURNING *;
+
 -- name: GetUserByID :one
 SELECT * FROM users WHERE id = @id;
 

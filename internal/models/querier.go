@@ -183,6 +183,10 @@ type Querier interface {
 	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error
 	// Reuses an existing payer record (same trip + name) to avoid duplicates (req 3.6).
 	UpsertExternalPayer(ctx context.Context, arg UpsertExternalPayerParams) (ExternalPayer, error)
+	// Google sign-in is login-or-signup in one step: a new email creates a user
+	// (no password; name/photo seeded from the verified Google profile), an existing
+	// email just returns the row untouched (the no-op SET lets RETURNING fire).
+	UpsertGoogleUser(ctx context.Context, arg UpsertGoogleUserParams) (User, error)
 	// Creates the link, or updates settings on an existing one. token is set only on
 	// insert (keeps the current token on update; use ResetInviteLinkToken to rotate).
 	UpsertInviteLink(ctx context.Context, arg UpsertInviteLinkParams) (InviteLink, error)

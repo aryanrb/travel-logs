@@ -45,6 +45,18 @@ func (h *AuthHandler) Login(c echo.Context) error {
 	return responder.JSONResponse(c, res, http.StatusOK)
 }
 
+func (h *AuthHandler) GoogleLogin(c echo.Context) error {
+	var in types.GoogleLoginInput
+	if err := bind(c, &in); err != nil {
+		return err
+	}
+	res, err := h.svc.LoginWithGoogle(c.Request().Context(), in)
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
 func (h *AuthHandler) Me(c echo.Context) error {
 	res, err := h.svc.Me(c.Request().Context(), auth.UserID(c))
 	if err != nil {

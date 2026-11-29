@@ -9,7 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
+	"google.golang.org/api/idtoken"
 
+	"travel-service/config"
 	"travel-service/internal/auth"
 	db "travel-service/internal/database"
 	"travel-service/internal/models"
@@ -101,6 +103,51 @@ func (s *UserService) Login(ctx context.Context, in types.LoginInput) (*types.Au
 		return nil, apperror.Unauthorized("invalid email or password")
 	}
 	return s.authResponse(u)
+}
+
+// LoginWithGoogle verifies a Google ID token and logs the user in, creating the
+// account on first sign-in (login and sign up are the same call). The token's
+// signature, issuer, expiry and audience are checked by idtoken.Validate against
+// Google's keys; we then trust the verified email as the account key.
+func (s *UserService) LoginWithGoogle(ctx context.Context, in types.GoogleLoginInput) (*types.AuthResponse, error) {
+	if config.Env.GoogleClientID == "" {
+		return nil, apperror.Internal("google sign-in is not configured")
+	}
+	if strings.TrimSpace(in.IDToken) == "" {
+		return nil, apperror.UnprocessableEntity("id_token is required")
+	}
+	payload, err := idtoken.Validate(ctx, in.IDToken, config.Env.GoogleClientID)
+	if err != nil {
+		return nil, apperror.Unauthorized("invalid google token")
+	}
+	email, name, photo, err := googleClaims(payload.Claims)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.q.UpsertGoogleUser(ctx, models.UpsertGoogleUserParams{Email: email, Name: name, PhotoUrl: photo})
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	return s.authResponse(u)
+}
+
+// googleClaims pulls the fields we need from a verified ID token's claims and
+// rejects tokens whose email Google has not itself verified.
+func googleClaims(claims map[string]any) (email, name string, photo *string, err error) {
+	verified, _ := claims["email_verified"].(bool)
+	email, _ = claims["email"].(string)
+	email = strings.TrimSpace(strings.ToLower(email))
+	if email == "" || !verified {
+		return "", "", nil, apperror.Unauthorized("google account email is not verified")
+	}
+	name, _ = claims["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		name = email // fall back to email as display name when Google omits it
+	}
+	if p, _ := claims["picture"].(string); strings.HasPrefix(p, "https://") {
+		photo = &p
+	}
+	return email, name, photo, nil
 }
 
 func (s *UserService) authResponse(u models.User) (*types.AuthResponse, error) {

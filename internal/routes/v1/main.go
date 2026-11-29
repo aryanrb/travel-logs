@@ -30,6 +30,7 @@ func Load(router *echo.Group) {
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	router.POST("/auth/register", ah.Register)
 	router.POST("/auth/login", ah.Login)
+	router.POST("/auth/google", ah.GoogleLogin) // verify Google ID token; logs in or signs up
 	router.GET("/public/trips", pub.List)
 	router.GET("/public/trips/:id", pub.Get)
 	router.GET("/join/:token", rsvp.Join)              // auth optional

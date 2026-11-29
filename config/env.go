@@ -10,6 +10,7 @@ type envConfig struct {
 	PostgresqlUrl    string
 	JWTSecret        string
 	NominatimContact string // contact email for the geocoder User-Agent; empty disables geocoding
+	GoogleClientID   string // OAuth client ID; audience ID tokens are validated against. Empty disables Google sign-in.
 }
 
 var Env envConfig
@@ -38,5 +39,6 @@ func InitConfig() {
 		PostgresqlUrl:    getEnv("POSTGRESQL_URL"),
 		JWTSecret:        getEnv("JWT_SECRET"),
 		NominatimContact: getOptEnv("NOMINATIM_CONTACT", ""),
+		GoogleClientID:   getOptEnv("GOOGLE_CLIENT_ID", ""),
 	}
 }

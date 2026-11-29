@@ -64,6 +64,12 @@ type LoginInput struct {
 	Password string `json:"password"`
 }
 
+// GoogleLoginInput carries the ID token the frontend obtains from the Google
+// Sign-In SDK. The backend verifies it; one endpoint logs in or signs up.
+type GoogleLoginInput struct {
+	IDToken string `json:"id_token"`
+}
+
 type UpdateProfileInput struct {
 	Name     string  `json:"name"`
 	PhotoURL *string `json:"photo_url"`

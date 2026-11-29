@@ -143,3 +143,34 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 	)
 	return err
 }
+
+const upsertGoogleUser = `-- name: UpsertGoogleUser :one
+INSERT INTO users (email, password_hash, name, photo_url)
+VALUES ($1, '', $2, $3)
+ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+RETURNING id, email, password_hash, name, photo_url, created_at, bio
+`
+
+type UpsertGoogleUserParams struct {
+	Email    string  `db:"email" json:"email"`
+	Name     string  `db:"name" json:"name"`
+	PhotoUrl *string `db:"photo_url" json:"photo_url"`
+}
+
+// Google sign-in is login-or-signup in one step: a new email creates a user
+// (no password; name/photo seeded from the verified Google profile), an existing
+// email just returns the row untouched (the no-op SET lets RETURNING fire).
+func (q *Queries) UpsertGoogleUser(ctx context.Context, arg UpsertGoogleUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, upsertGoogleUser, arg.Email, arg.Name, arg.PhotoUrl)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Name,
+		&i.PhotoUrl,
+		&i.CreatedAt,
+		&i.Bio,
+	)
+	return i, err
+}

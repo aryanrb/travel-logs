@@ -37,6 +37,7 @@ the contract for the frontend.
 |---|---|---|---|
 | POST | `/v1/auth/register` | public | Create account. Body `{email, password, name}` (password ≥ 8). Returns `{token, user}`. |
 | POST | `/v1/auth/login` | public | Log in. Body `{email, password}`. Returns `{token, user}`. |
+| POST | `/v1/auth/google` | public | Google sign-in/up. Body `{id_token}` (ID token from the Google Sign-In SDK). Verified against `GOOGLE_CLIENT_ID`; existing email logs in, new email signs up. Returns `{token, user}`. |
 | GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio}`. |
 | PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is full-replace: an omitted field is cleared.) |
 

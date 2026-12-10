@@ -155,6 +155,8 @@ type TripDetailResponse struct {
 	Trip         TripResponse             `json:"trip"`
 	Destinations []models.TripDestination `json:"destinations"`
 	YourRole     string                   `json:"your_role"`
+	// Others' chat messages you haven't read yet.
+	ChatUnread int `json:"chat_unread"`
 }
 
 // BudgetInput fully replaces a trip's budget. Amounts are minor units, > 0.

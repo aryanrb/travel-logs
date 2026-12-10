@@ -235,7 +235,13 @@ func (s *TripService) Get(ctx context.Context, tripID, userID uuid.UUID) (*types
 	if err != nil {
 		return nil, err
 	}
-	return &types.TripDetailResponse{Trip: *tr, Destinations: dests, YourRole: role}, nil
+	// The unread count is a nicety: a failure here shouldn't stop the trip loading.
+	unread, err := s.q.ChatUnread(ctx, models.ChatUnreadParams{TripID: tripID, UserID: userID})
+	if err != nil {
+		s.log.Warn("chat unread", zap.Error(err))
+		unread = 0
+	}
+	return &types.TripDetailResponse{Trip: *tr, Destinations: dests, YourRole: role, ChatUnread: int(unread)}, nil
 }
 
 func (s *TripService) Update(ctx context.Context, tripID, userID uuid.UUID, in types.TripInput) (*types.TripResponse, error) {

@@ -285,3 +285,26 @@ func TestChatUnread(t *testing.T) {
 		t.Fatalf("owner has collab's one message unread, got %d", n)
 	}
 }
+
+// The trip detail carries how many chat messages you haven't read.
+func TestTripDetailChatUnread(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewChatService()
+	owner, collab := e.user("owner"), e.user("collab")
+	trip := e.trip(owner, "Chat", nil, nil)
+	e.participant(trip, collab, RoleCollaborator, "accepted")
+	e.chatPost(svc, trip, owner, "1")
+	e.chatPost(svc, trip, owner, "2")
+
+	d, err := NewTripService().Get(e.ctx, trip, collab)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if d.ChatUnread != 2 {
+		t.Fatalf("collab unread = %d, want 2", d.ChatUnread)
+	}
+	d, _ = NewTripService().Get(e.ctx, trip, owner)
+	if d.ChatUnread != 0 {
+		t.Fatalf("owner unread = %d, want 0", d.ChatUnread)
+	}
+}

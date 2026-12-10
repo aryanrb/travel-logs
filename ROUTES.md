@@ -168,6 +168,25 @@ Following feed, invite replies, comments and notifications.
 
 ---
 
+## Trip chat
+
+One group chat per trip, for everyone with access (owner, collaborators, viewers — including people who
+replied Going or Maybe on the invite link). Plain text, 1–2000 characters. `seq` orders messages (arrival
+order) and is the only cursor.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/v1/trips/:id/messages` | any role | Latest 50, oldest first: `{messages, has_more}`. |
+| GET | `/v1/trips/:id/messages?before=:seq` | any role | The 50 before `seq`. |
+| GET | `/v1/trips/:id/messages?after=:seq` | any role | The poll: everything after `seq`, including deleted messages as `{id, seq, deleted: true}` tombstones. Up to 500. |
+| POST | `/v1/trips/:id/messages` | any role | Body `{body, client_id?, written_at?}` → 201 the message. A repeated `client_id` returns the stored message. `written_at` (device time, for messages sent after waiting offline) is kept only within the last 7 days. **403** on archived trips. |
+| DELETE | `/v1/trips/:id/messages/:messageId` | author, or owner | Deletes for everyone (the poll returns a tombstone). |
+| POST | `/v1/trips/:id/messages/read` | any role | Body `{seq}`: read up to there (never moves back). |
+
+Message: `{id, seq, kind: text|joined|left, user:{id,name,photo_url}, body, client_id?, written_at?,
+created_at, deleted?}`. `joined`/`left` lines are written automatically when someone's access starts or
+ends. `GET /v1/trips/:id` includes `chat_unread`: others' text messages after your read position.
+
 ## Comments & questions (public trips)
 
 | Method | Path | Auth | Description |

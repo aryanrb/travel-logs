@@ -105,6 +105,7 @@ type Notification struct {
 	RsvpStatus *string    `db:"rsvp_status" json:"rsvp_status"`
 	Read       bool       `db:"read" json:"read"`
 	CreatedAt  time.Time  `db:"created_at" json:"created_at"`
+	SubjectID  *uuid.UUID `db:"subject_id" json:"subject_id"`
 }
 
 type Photo struct {

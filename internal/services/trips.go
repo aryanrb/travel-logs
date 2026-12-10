@@ -341,6 +341,14 @@ func (s *TripService) Archive(ctx context.Context, tripID, userID uuid.UUID) err
 	return apperror.FromDBOrNil(s.q.ArchiveTrip(ctx, tripID))
 }
 
+// Unarchive brings an archived trip back into the owner's active list.
+func (s *TripService) Unarchive(ctx context.Context, tripID, userID uuid.UUID) error {
+	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
+		return err
+	}
+	return apperror.FromDBOrNil(s.q.UnarchiveTrip(ctx, tripID))
+}
+
 // Delete hard-deletes the trip and all its content (cascade). The frontend is
 // responsible for the confirmation step (req 3.2).
 func (s *TripService) Delete(ctx context.Context, tripID, userID uuid.UUID) error {

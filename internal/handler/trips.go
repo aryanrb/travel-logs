@@ -122,6 +122,17 @@ func (h *TripHandler) Archive(c echo.Context) error {
 	return responder.JSONResponse(c, "archived", http.StatusOK)
 }
 
+func (h *TripHandler) Unarchive(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Unarchive(c.Request().Context(), id, auth.UserID(c)); err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, "unarchived", http.StatusOK)
+}
+
 func (h *TripHandler) AddDestination(c echo.Context) error {
 	id, err := pathID(c, "id")
 	if err != nil {

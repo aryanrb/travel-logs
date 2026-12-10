@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -258,6 +259,39 @@ func (s *SocialService) Blocked(ctx context.Context, userID uuid.UUID) (*types.B
 		users[i] = brief(u.ID, u.Name, u.PhotoUrl)
 	}
 	return &types.BlockedResponse{Users: users}, nil
+}
+
+// ─── Search ───────────────────────────────────────────────────────────────────
+
+// likeEscape escapes LIKE wildcards in what someone typed, so "50%" or
+// "john_doe" match literally.
+func likeEscape(q string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q)
+}
+
+// searchQuery trims a search and reports whether it's long enough to run.
+func searchQuery(raw string) (string, bool) {
+	q := strings.TrimSpace(raw)
+	return q, utf8.RuneCountInString(q) >= 2
+}
+
+// Search finds people by name, or by their exact email, to befriend or invite.
+// It never reveals emails, and leaves out the searcher and anyone blocked either
+// way. Fewer than two characters returns nobody.
+func (s *SocialService) Search(ctx context.Context, userID uuid.UUID, raw string) (*types.SearchUsersResponse, error) {
+	q, ok := searchQuery(raw)
+	if !ok {
+		return &types.SearchUsersResponse{Users: []types.PersonBrief{}}, nil
+	}
+	rows, err := s.q.SearchUsers(ctx, models.SearchUsersParams{UserID: userID, Pattern: likeEscape(q), Email: q})
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	users := make([]types.PersonBrief, len(rows))
+	for i, u := range rows {
+		users[i] = brief(u.ID, u.Name, u.PhotoUrl)
+	}
+	return &types.SearchUsersResponse{Users: users}, nil
 }
 
 // ─── Reports ──────────────────────────────────────────────────────────────────

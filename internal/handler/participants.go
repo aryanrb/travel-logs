@@ -94,3 +94,24 @@ func (h *ParticipantHandler) Accept(c echo.Context) error {
 	}
 	return responder.JSONResponse(c, p, http.StatusOK)
 }
+
+// MyInvites lists the caller's pending trip invitations.
+func (h *ParticipantHandler) MyInvites(c echo.Context) error {
+	res, err := h.svc.MyInvites(c.Request().Context(), auth.UserID(c))
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
+// Decline turns down a pending invitation by its token.
+func (h *ParticipantHandler) Decline(c echo.Context) error {
+	var in types.DeclineInviteInput
+	if err := bind(c, &in); err != nil {
+		return err
+	}
+	if err := h.svc.Decline(c.Request().Context(), auth.UserID(c), in.Token); err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, "declined", http.StatusOK)
+}

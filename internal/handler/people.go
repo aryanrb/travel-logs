@@ -116,6 +116,15 @@ func (h *PeopleHandler) Blocked(c echo.Context) error {
 	return responder.JSONResponse(c, res, http.StatusOK)
 }
 
+// Search finds people by name or exact email: GET /users/search?q=.
+func (h *PeopleHandler) Search(c echo.Context) error {
+	res, err := h.svc.Search(c.Request().Context(), auth.UserID(c), c.QueryParam("q"))
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
 func (h *PeopleHandler) Report(c echo.Context) error {
 	var in types.ReportInput
 	if err := bind(c, &in); err != nil {

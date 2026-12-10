@@ -62,23 +62,26 @@ func (s *ParticipantService) Invite(ctx context.Context, tripID, userID uuid.UUI
 	}
 
 	token := uuid.NewString()
-	params := models.InsertParticipantParams{
-		TripID:      tripID,
-		Role:        in.Role,
-		Status:      "pending",
-		InviteToken: &token,
-	}
-	if byUser {
-		params.UserID = in.UserID
-	} else {
-		email := strings.ToLower(strings.TrimSpace(*in.InvitedEmail))
-		params.InvitedEmail = &email
-	}
 	var created models.TripParticipant
 	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
-		p, err := qtx.InsertParticipant(ctx, params)
+		var p models.TripParticipant
+		var err error
+		if byUser {
+			// Someone removed earlier, or who declined, can be invited again.
+			p, err = qtx.InviteUserParticipant(ctx, models.InviteUserParticipantParams{
+				TripID: tripID, UserID: in.UserID, Role: in.Role, InviteToken: &token,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, apperror.Conflict("they're already invited to or on this trip")
+			}
+		} else {
+			email := strings.ToLower(strings.TrimSpace(*in.InvitedEmail))
+			p, err = qtx.InsertParticipant(ctx, models.InsertParticipantParams{
+				TripID: tripID, Role: in.Role, Status: "pending", InviteToken: &token, InvitedEmail: &email,
+			})
+		}
 		if err != nil {
-			return nil, apperror.FromDB(err) // dup (trip,user) -> Conflict
+			return nil, apperror.FromDB(err)
 		}
 		created = p
 		return &activity{TripID: tripID, Action: "created", SubjectType: "participant", SubjectID: p.UserID,
@@ -87,7 +90,89 @@ func (s *ParticipantService) Invite(ctx context.Context, tripID, userID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
+	// Tell them in the app, so the owner needn't send the link: the invitee, or the
+	// account that already uses the invited email.
+	invitee := created.UserID
+	if invitee == nil && created.InvitedEmail != nil {
+		if u, err := s.q.GetUserByEmail(ctx, *created.InvitedEmail); err == nil && u.ID != trip.OwnerID {
+			invitee = &u.ID
+		}
+	}
+	if invitee != nil {
+		notify(ctx, s.q, notifyParams{UserID: *invitee, Type: "trip_invite", ActorID: &userID, TripID: &tripID, SubjectID: &created.ID})
+	}
 	return &created, nil
+}
+
+// MyInvites lists pending invitations addressed to the caller, by their account
+// or by their email, newest first, with the token to accept or decline them.
+func (s *ParticipantService) MyInvites(ctx context.Context, userID uuid.UUID) (*types.MyInvitesResponse, error) {
+	me, err := s.q.GetUserByID(ctx, userID)
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	uid := userID
+	rows, err := s.q.ListMyInvites(ctx, models.ListMyInvitesParams{UserID: &uid, Email: strings.ToLower(me.Email)})
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	blocked, err := blockedSet(ctx, s.q, userID)
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	invites := make([]types.MyInvite, 0, len(rows))
+	for _, r := range rows {
+		if r.InviteToken == nil || blocked[r.OwnerID] {
+			continue
+		}
+		invites = append(invites, types.MyInvite{
+			ID: r.ID, Token: *r.InviteToken, Role: r.Role, CreatedAt: r.CreatedAt,
+			Trip: types.MyInviteTrip{
+				ID: r.TripID, Title: r.TripTitle, CoverImage: r.TripCoverImage,
+				StartDate: types.DateFromPtr(r.TripStartDate), EndDate: types.DateFromPtr(r.TripEndDate),
+			},
+			InvitedBy: brief(r.OwnerID, r.OwnerName, r.OwnerPhotoUrl),
+		})
+	}
+	return &types.MyInvitesResponse{Invites: invites}, nil
+}
+
+// Decline turns down a pending invitation. The row is removed, so the owner can
+// invite them again later. An invitation addressed to a registered user can only
+// be declined by that user; one sent by email by whoever holds its token.
+func (s *ParticipantService) Decline(ctx context.Context, userID uuid.UUID, token string) error {
+	if strings.TrimSpace(token) == "" {
+		return apperror.BadRequest("invite token is required")
+	}
+	tkn := token
+	p, err := s.q.GetParticipantByToken(ctx, &tkn)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperror.NotFound("invitation not found")
+		}
+		return apperror.FromDB(err)
+	}
+	if p.Status != "pending" {
+		return apperror.Conflict("invitation is no longer pending")
+	}
+	if p.UserID != nil && *p.UserID != userID {
+		return apperror.Forbidden("this invitation was addressed to a different user")
+	}
+	trip, err := s.q.GetTrip(ctx, p.TripID)
+	if err != nil {
+		return apperror.FromDB(err)
+	}
+	if err := inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+		if err := qtx.DeleteParticipant(ctx, p.ID); err != nil {
+			return nil, apperror.FromDB(err)
+		}
+		return &activity{TripID: p.TripID, Action: "deleted", SubjectType: "participant", SubjectID: p.UserID,
+			Data: eventData{Title: participantTitle(ctx, qtx, p)}}, nil
+	}); err != nil {
+		return err
+	}
+	notify(ctx, s.q, notifyParams{UserID: trip.OwnerID, Type: "invite_declined", ActorID: &userID, TripID: &p.TripID})
+	return nil
 }
 
 func (s *ParticipantService) List(ctx context.Context, tripID, userID uuid.UUID) ([]models.ListParticipantsRow, error) {
@@ -134,6 +219,9 @@ func (s *ParticipantService) Accept(ctx context.Context, userID uuid.UUID, token
 	})
 	if err != nil {
 		return nil, err
+	}
+	if trip, err := s.q.GetTrip(ctx, accepted.TripID); err == nil {
+		notify(ctx, s.q, notifyParams{UserID: trip.OwnerID, Type: "invite_accepted", ActorID: &userID, TripID: &accepted.TripID})
 	}
 	return &accepted, nil
 }

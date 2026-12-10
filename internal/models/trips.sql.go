@@ -333,6 +333,15 @@ func (q *Queries) SetTripPublic(ctx context.Context, arg SetTripPublicParams) er
 	return err
 }
 
+const unarchiveTrip = `-- name: UnarchiveTrip :exec
+UPDATE trips SET archived_at = NULL, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) UnarchiveTrip(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, unarchiveTrip, id)
+	return err
+}
+
 const updateDestinationCoords = `-- name: UpdateDestinationCoords :exec
 UPDATE trip_destinations SET lat = $1, lng = $2 WHERE id = $3
 `

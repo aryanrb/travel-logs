@@ -218,6 +218,7 @@ type Trip struct {
 	BudgetAmount    *int64     `db:"budget_amount" json:"budget_amount"`
 	StartLat        *float64   `db:"start_lat" json:"start_lat"`
 	StartLng        *float64   `db:"start_lng" json:"start_lng"`
+	OwnerGoing      bool       `db:"owner_going" json:"owner_going"`
 }
 
 type TripCategoryBudget struct {
@@ -273,6 +274,8 @@ type TripPool struct {
 	DueDate     *time.Time `db:"due_date" json:"due_date"`
 	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time  `db:"updated_at" json:"updated_at"`
+	PaymentQr   *string    `db:"payment_qr" json:"payment_qr"`
+	RemindedAt  *time.Time `db:"reminded_at" json:"reminded_at"`
 }
 
 type User struct {

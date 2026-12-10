@@ -262,6 +262,47 @@ func (s *RSVPService) DeleteRSVP(ctx context.Context, tripID, rsvpID, userID uui
 	return nil
 }
 
+// SetOwnerGoing records whether the owner is going themselves or only organising.
+// Stepping out frees their spot for the earliest waitlisted person.
+func (s *RSVPService) SetOwnerGoing(ctx context.Context, tripID, userID uuid.UUID, going bool) error {
+	trip, err := requireOwner(ctx, s.q, tripID, userID)
+	if err != nil {
+		return err
+	}
+	if trip.OwnerGoing == going {
+		return nil
+	}
+	link, hasLink := s.inviteLinkOrNil(ctx, tripID)
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return apperror.Internal("could not start transaction")
+	}
+	defer tx.Rollback(ctx)
+	qtx := s.q.WithTx(tx)
+
+	if err := qtx.SetOwnerGoing(ctx, models.SetOwnerGoingParams{OwnerGoing: going, ID: tripID}); err != nil {
+		return apperror.FromDB(err)
+	}
+	var promoted *uuid.UUID
+	if !going {
+		var lp *models.InviteLink
+		if hasLink {
+			lp = &link
+		}
+		if promoted, err = s.tryPromote(ctx, qtx, tripID, lp); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return apperror.Internal("could not save")
+	}
+	if promoted != nil {
+		notify(ctx, s.q, notifyParams{UserID: *promoted, Type: "waitlist_promoted", TripID: &tripID})
+	}
+	return nil
+}
+
 func (s *RSVPService) inviteLinkOrNil(ctx context.Context, tripID uuid.UUID) (models.InviteLink, bool) {
 	l, err := s.q.GetInviteLinkByTrip(ctx, tripID)
 	if err != nil {

@@ -129,6 +129,16 @@ type TripResponse struct {
 	models.Trip
 	OwnerName       string           `json:"owner_name"`
 	CategoryBudgets []CategoryBudget `json:"category_budgets"`
+	Headcount       *Headcount       `json:"headcount"`
+}
+
+// Headcount is who's on a trip at a glance. Going, Maybe and Spots come from the
+// invite link and are null when the trip has none.
+type Headcount struct {
+	Members int    `json:"members"` // accepted participants, plus the owner unless only organising
+	Going   *int   `json:"going"`   // owner included unless only organising
+	Maybe   *int   `json:"maybe"`
+	Spots   *int32 `json:"spots"`
 }
 
 type SharedTripResponse struct {
@@ -720,10 +730,27 @@ type PoolInput struct {
 }
 
 type PoolResponse struct {
-	Enabled     bool      `json:"enabled"`
-	CollectorID uuid.UUID `json:"collector_id"`
-	PerPerson   int64     `json:"per_person"`
-	DueDate     *Date     `json:"due_date"`
-	Collected   int64     `json:"collected"` // sum of completed contributions
-	Spent       int64     `json:"spent"`     // sum of from_pool expenses
+	Enabled     bool       `json:"enabled"`
+	CollectorID uuid.UUID  `json:"collector_id"`
+	PerPerson   int64      `json:"per_person"`
+	DueDate     *Date      `json:"due_date"`
+	Collected   int64      `json:"collected"`   // sum of completed contributions
+	Spent       int64      `json:"spent"`       // sum of from_pool expenses
+	PaymentQR   *string    `json:"payment_qr"`  // image of the collector's payment QR, if they added one
+	RemindedAt  *time.Time `json:"reminded_at"` // when the collector last sent reminders
+}
+
+// OwnerGoingInput says whether the trip's owner is going or only organising.
+type OwnerGoingInput struct {
+	Going *bool `json:"going"`
+}
+
+// PoolRemindResponse says how many people were reminded to pay into the pool.
+type PoolRemindResponse struct {
+	Reminded int `json:"reminded"`
+}
+
+// PoolQRInput sets (https:// image URL) or clears (null or "") the pool's payment QR.
+type PoolQRInput struct {
+	PaymentQR *string `json:"payment_qr"`
 }

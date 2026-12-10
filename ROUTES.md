@@ -64,7 +64,11 @@ the contract for the frontend.
 
 Every **trip object** (owned/shared list, detail, and POST/PUT/budget responses)
 includes `owner_name` (no email), `budget_amount` (or null), `category_budgets`
-(`[]` when none), and `start_lat`/`start_lng`. Destinations include `lat`/`lng`.
+(`[]` when none), `start_lat`/`start_lng`, `owner_going`, and `headcount`:
+`{members, going, maybe, spots}`. `members` = accepted participants plus the owner
+unless only organising; `going`/`maybe`/`spots` come from the invite link (owner
+counted in `going` likewise) and are null when the trip has no active link.
+Destinations include `lat`/`lng`.
 Budget `category` must be one of: food, transport, accommodation, activities,
 shopping, groceries, entertainment, health, fees, other. 422 for invalid amounts,
 duplicate or unknown categories.
@@ -120,6 +124,7 @@ it and reply **Going / Maybe / Can't go**.
 | GET | `/v1/trips/:id/rsvps` | owner | `{rsvps: [{id, user_id, name, photo_url, status, replied_at}]}`. |
 | POST | `/v1/trips/:id/rsvps/:rsvpId/approve` | owner | Approve a `requested` reply → going (or waitlist if full) / maybe per what they chose. |
 | DELETE | `/v1/trips/:id/rsvps/:rsvpId` | owner | Remove a reply; for a Going person also revokes access and promotes the waitlist. |
+| PUT | `/v1/trips/:id/owner-going` | owner | Body `{going: bool}`. Whether the owner is going or only organising (trip field `owner_going`, default `true`). Stepping out promotes the waitlist. |
 | GET | `/v1/join/:token` | public (optional auth) | Invitee view (see below). **404** when the token is unknown/turned off/reset. |
 | PUT | `/v1/join/:token/rsvp` | user | Reply. Body `{status: going\|maybe\|declined}`. Returns `{status, trip_id}` — `status` is what actually happened (may be `waitlist` or `requested`). |
 
@@ -127,7 +132,7 @@ it and reply **Going / Maybe / Can't go**.
 - **Maybe** → accepted viewer (read access, no spot, not in expense splits).
 - **Can't go** → recorded only; changing away from Going revokes access.
 - `join_mode`: `anyone`, `friends` (owner's friends only, else 403), `approval` (going/maybe become `requested` until approved).
-- `spots` caps Going; overflow becomes `waitlist`; a freed spot auto-promotes the earliest waitlisted person (notified `waitlist_promoted`).
+- `spots` caps Going, **the owner included** while `owner_going` is true (Going counts and `going_people` include them, first); overflow becomes `waitlist`; a freed spot auto-promotes the earliest waitlisted person (notified `waitlist_promoted`).
 - Past `reply_by` → link closed to replies (403); `active:false` → link `404`s.
 - Blocked people (either direction) can't reply.
 
@@ -203,6 +208,8 @@ since blocked (either direction) are hidden from the list.
 | `follow` | them | a new follower |
 | `like` | trip owner | a like |
 | `pool_contribution` | collector | a member says they've paid in (pending) |
+| `pool_started` | each member who pays in | the owner set up a trip pool |
+| `pool_reminder` | each member who still owes | the collector sent a reminder |
 | `settlement_pending` | receiver (or the owner, for someone without an account) | a repayment waits for them to confirm it |
 | `settlement_confirmed` | the payer | their repayment was confirmed |
 | `trip_invite` | the invitee | they were invited to a trip |
@@ -353,8 +360,8 @@ Split rules:
 | GET | `/v1/trips/:id/balances` | viewer+ | Net balance per party. |
 | GET | `/v1/trips/:id/settlements` | viewer+ | List settlements (repayments & pool contributions). |
 | POST | `/v1/trips/:id/settlements` | collaborator+ | Record a settlement. |
-| POST | `/v1/trips/:id/settlements/:sid/confirm` | receiver or owner | Mark a `pending` settlement `completed`. |
-| DELETE | `/v1/trips/:id/settlements/:sid` | owner, or collaborator who recorded it | Delete a settlement. |
+| POST | `/v1/trips/:id/settlements/:sid/confirm` | receiver or owner (contribution: collector only) | Mark a `pending` settlement `completed`. |
+| DELETE | `/v1/trips/:id/settlements/:sid` | owner, or collaborator who recorded it (contribution: collector only) | Delete a settlement. |
 
 **Settlement body:**
 ```json
@@ -369,8 +376,10 @@ Split rules:
 }
 ```
 `kind` is returned on settlement responses. A **pending contribution** notifies
-the collector (`pool_contribution`); only the receiver (collector) or trip owner
-can confirm it.
+the collector (`pool_contribution`). Pool money is the collector's alone to manage:
+only the collector can record a contribution for someone else or as `completed`,
+confirm one, or delete one; not even the owner can. Anyone else may only record
+their own contribution, which is stored `pending` (403 otherwise).
 
 ### Trip pool (optional)
 
@@ -380,8 +389,10 @@ paid by the collector.
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| GET | `/v1/trips/:id/pool` | viewer+ | `{enabled, collector_id, per_person, due_date, collected, spent}`. **404** when there's no pool. `collected` = completed contributions; `spent` = `from_pool` expenses. |
-| PUT | `/v1/trips/:id/pool` | owner | Create/update. Body `{collector_id, per_person, due_date\|null}`. `collector_id` must be a current member with an account. |
+| GET | `/v1/trips/:id/pool` | viewer+ | `{enabled, collector_id, per_person, due_date, collected, spent, payment_qr, reminded_at}`. **404** when there's no pool. `collected` = completed contributions; `spent` = `from_pool` expenses. |
+| PUT | `/v1/trips/:id/pool` | owner | Create/update. Body `{collector_id, per_person, due_date\|null}`. `collector_id` must be a current member with an account. Changing the collector clears `payment_qr`. |
+| POST | `/v1/trips/:id/pool/remind` | collector | Notify everyone who still owes (`pool_reminder`): members who share costs and the owner unless only organising, minus the collector and anyone whose confirmed + pending payments cover their share. Returns `{reminded}`. **429** within 24 h of the last reminder. |
+| PUT | `/v1/trips/:id/pool/qr` | collector | Body `{payment_qr}`: an `https://` image URL of the collector's payment QR, or `null`/`""` to remove it. Only the collector (not the owner) may set it. **404** when there's no pool. |
 | DELETE | `/v1/trips/:id/pool` | owner | Turn the pool off (existing contributions/expenses are kept). |
 
 Expenses accept `from_pool` (boolean) on create/update and return it; when `true`,

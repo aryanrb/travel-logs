@@ -31,7 +31,7 @@ func (q *Queries) DeletePool(ctx context.Context, tripID uuid.UUID) error {
 }
 
 const getPool = `-- name: GetPool :one
-SELECT trip_id, collector_id, per_person, due_date, created_at, updated_at FROM trip_pools WHERE trip_id = $1
+SELECT trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr, reminded_at FROM trip_pools WHERE trip_id = $1
 `
 
 func (q *Queries) GetPool(ctx context.Context, tripID uuid.UUID) (TripPool, error) {
@@ -44,6 +44,8 @@ func (q *Queries) GetPool(ctx context.Context, tripID uuid.UUID) (TripPool, erro
 		&i.DueDate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PaymentQr,
+		&i.RemindedAt,
 	)
 	return i, err
 }
@@ -61,6 +63,53 @@ func (q *Queries) PoolCollected(ctx context.Context, tripID uuid.UUID) (int64, e
 	return column_1, err
 }
 
+const poolPayers = `-- name: PoolPayers :many
+SELECT m.user_id::uuid AS user_id,
+    COALESCE((SELECT SUM(s.amount) FROM settlements s
+        WHERE s.trip_id = tp.trip_id AND s.kind = 'contribution' AND s.status = 'completed'
+          AND s.from_user_id = m.user_id AND s.to_user_id = tp.collector_id), 0)::bigint AS paid,
+    COALESCE((SELECT SUM(s.amount) FROM settlements s
+        WHERE s.trip_id = tp.trip_id AND s.kind = 'contribution' AND s.status = 'pending'
+          AND s.from_user_id = m.user_id AND s.to_user_id = tp.collector_id), 0)::bigint AS pending
+FROM trip_pools tp
+JOIN LATERAL (
+    SELECT p.user_id FROM trip_participants p
+    WHERE p.trip_id = tp.trip_id AND p.status = 'accepted' AND p.role <> 'viewer' AND p.user_id IS NOT NULL
+    UNION
+    SELECT t.owner_id FROM trips t WHERE t.id = tp.trip_id AND t.owner_going
+) m ON true
+WHERE tp.trip_id = $1 AND m.user_id <> tp.collector_id
+`
+
+type PoolPayersRow struct {
+	UserID  uuid.UUID `db:"user_id" json:"user_id"`
+	Paid    int64     `db:"paid" json:"paid"`
+	Pending int64     `db:"pending" json:"pending"`
+}
+
+// Everyone asked to pay into the pool: accepted members who share costs, the
+// owner unless only organising, never the collector; with what's confirmed and
+// what's still waiting for the collector to confirm.
+func (q *Queries) PoolPayers(ctx context.Context, tripID uuid.UUID) ([]PoolPayersRow, error) {
+	rows, err := q.db.Query(ctx, poolPayers, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PoolPayersRow{}
+	for rows.Next() {
+		var i PoolPayersRow
+		if err := rows.Scan(&i.UserID, &i.Paid, &i.Pending); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const poolSpent = `-- name: PoolSpent :one
 SELECT COALESCE(SUM(amount), 0)::bigint
 FROM expenses WHERE trip_id = $1 AND from_pool = true
@@ -74,6 +123,29 @@ func (q *Queries) PoolSpent(ctx context.Context, tripID uuid.UUID) (int64, error
 	return column_1, err
 }
 
+const setPoolPaymentQR = `-- name: SetPoolPaymentQR :exec
+UPDATE trip_pools SET payment_qr = $1, updated_at = now() WHERE trip_id = $2
+`
+
+type SetPoolPaymentQRParams struct {
+	PaymentQr *string   `db:"payment_qr" json:"payment_qr"`
+	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+func (q *Queries) SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error {
+	_, err := q.db.Exec(ctx, setPoolPaymentQR, arg.PaymentQr, arg.TripID)
+	return err
+}
+
+const setPoolReminded = `-- name: SetPoolReminded :exec
+UPDATE trip_pools SET reminded_at = now() WHERE trip_id = $1
+`
+
+func (q *Queries) SetPoolReminded(ctx context.Context, tripID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setPoolReminded, tripID)
+	return err
+}
+
 const upsertPool = `-- name: UpsertPool :one
 INSERT INTO trip_pools (trip_id, collector_id, per_person, due_date)
 VALUES ($1, $2, $3, $4)
@@ -81,8 +153,10 @@ ON CONFLICT (trip_id) DO UPDATE SET
     collector_id = EXCLUDED.collector_id,
     per_person = EXCLUDED.per_person,
     due_date = EXCLUDED.due_date,
+    -- The QR belongs to the collector: a new collector starts without one.
+    payment_qr = CASE WHEN trip_pools.collector_id = EXCLUDED.collector_id THEN trip_pools.payment_qr END,
     updated_at = now()
-RETURNING trip_id, collector_id, per_person, due_date, created_at, updated_at
+RETURNING trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr, reminded_at
 `
 
 type UpsertPoolParams struct {
@@ -107,6 +181,8 @@ func (q *Queries) UpsertPool(ctx context.Context, arg UpsertPoolParams) (TripPoo
 		&i.DueDate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PaymentQr,
+		&i.RemindedAt,
 	)
 	return i, err
 }

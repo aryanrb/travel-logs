@@ -32,6 +32,7 @@ func UnprocessableEntity(msg string) *Error { return &Error{http.StatusUnprocess
 func Unauthorized(msg string) *Error        { return &Error{http.StatusUnauthorized, msg} }
 func Forbidden(msg string) *Error           { return &Error{http.StatusForbidden, msg} }
 func Internal(msg string) *Error            { return &Error{http.StatusInternalServerError, msg} }
+func TooManyRequests(msg string) *Error     { return &Error{http.StatusTooManyRequests, msg} }
 
 // FromDBOrNil passes nil through, else maps the error via FromDB. Handy for
 // :exec queries where a nil error means success.

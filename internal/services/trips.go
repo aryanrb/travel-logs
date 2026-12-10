@@ -59,7 +59,36 @@ func (s *TripService) tripResponse(ctx context.Context, trip models.Trip) (*type
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	return &types.TripResponse{Trip: trip, OwnerName: name, CategoryBudgets: toCategoryBudgets(cats)}, nil
+	heads, err := s.headcountsFor(ctx, []models.Trip{trip})
+	if err != nil {
+		return nil, err
+	}
+	return &types.TripResponse{Trip: trip, OwnerName: name, CategoryBudgets: toCategoryBudgets(cats), Headcount: heads[trip.ID]}, nil
+}
+
+// headcountsFor counts who's on many trips in one query.
+func (s *TripService) headcountsFor(ctx context.Context, trips []models.Trip) (map[uuid.UUID]*types.Headcount, error) {
+	out := map[uuid.UUID]*types.Headcount{}
+	if len(trips) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, len(trips))
+	for i, t := range trips {
+		ids[i] = t.ID
+	}
+	rows, err := s.q.HeadcountsForTrips(ctx, ids)
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	for _, r := range rows {
+		h := &types.Headcount{Members: int(r.Members)}
+		if r.HasLink {
+			going, maybe := int(r.Going), int(r.Maybe)
+			h.Going, h.Maybe, h.Spots = &going, &maybe, r.Spots
+		}
+		out[r.TripID] = h
+	}
+	return out, nil
 }
 
 func (s *TripService) Create(ctx context.Context, userID uuid.UUID, in types.TripInput) (*types.TripResponse, error) {
@@ -129,15 +158,19 @@ func (s *TripService) List(ctx context.Context, userID uuid.UUID) (*types.TripsL
 	if err != nil {
 		return nil, err
 	}
+	heads, err := s.headcountsFor(ctx, all)
+	if err != nil {
+		return nil, err
+	}
 
 	ownedResp := make([]types.TripResponse, len(owned))
 	for i, t := range owned {
-		ownedResp[i] = types.TripResponse{Trip: t, OwnerName: names[t.OwnerID], CategoryBudgets: budgets[t.ID]}
+		ownedResp[i] = types.TripResponse{Trip: t, OwnerName: names[t.OwnerID], CategoryBudgets: budgets[t.ID], Headcount: heads[t.ID]}
 	}
 	sharedResp := make([]types.SharedTripResponse, len(shared))
 	for i, sh := range shared {
 		sharedResp[i] = types.SharedTripResponse{
-			Trip: types.TripResponse{Trip: sh.Trip, OwnerName: names[sh.Trip.OwnerID], CategoryBudgets: budgets[sh.Trip.ID]},
+			Trip: types.TripResponse{Trip: sh.Trip, OwnerName: names[sh.Trip.OwnerID], CategoryBudgets: budgets[sh.Trip.ID], Headcount: heads[sh.Trip.ID]},
 			Role: sh.Role,
 		}
 	}

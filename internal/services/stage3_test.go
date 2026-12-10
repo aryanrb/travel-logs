@@ -103,14 +103,15 @@ func TestRSVPWaitlistAndPromotion(t *testing.T) {
 	a := e.user("a")
 	b := e.user("b")
 	trip := e.trip(owner, "Waitlist", nil, nil)
-	token := e.link(owner, trip, types.InviteLinkInput{Active: true, JoinMode: "anyone", Role: "viewer", Spots: i32p(1)})
+	// 2 spots: the owner (going by default) and one more.
+	token := e.link(owner, trip, types.InviteLinkInput{Active: true, JoinMode: "anyone", Role: "viewer", Spots: i32p(2)})
 
 	if r, _ := svc.Reply(e.ctx, token, a, "going"); r.Status != "going" {
 		t.Fatalf("a should be going, got %q", r.Status)
 	}
 	rb, _ := svc.Reply(e.ctx, token, b, "going")
 	if rb.Status != "waitlist" {
-		t.Fatalf("b should be waitlisted (1 spot), got %q", rb.Status)
+		t.Fatalf("b should be waitlisted (owner + a fill 2 spots), got %q", rb.Status)
 	}
 	if _, ok := e.participantRow(trip, b); ok {
 		if p, _ := e.participantRow(trip, b); p.Status == "accepted" {
@@ -250,4 +251,46 @@ func TestJoinInfo(t *testing.T) {
 	}
 	_, err = svc.JoinInfo(e.ctx, tok, &a)
 	wantStatus(t, err, 404)
+}
+
+// The owner counts as going (and takes a spot) unless they say they're only
+// organising; stepping out frees their spot for the waitlist.
+func TestOwnerGoing(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewRSVPService()
+	owner := e.user("owner")
+	a := e.user("a")
+	b := e.user("b")
+	trip := e.trip(owner, "Owner going", nil, nil)
+	token := e.link(owner, trip, types.InviteLinkInput{Active: true, JoinMode: "anyone", Role: "viewer", Spots: i32p(2)})
+
+	info, err := svc.JoinInfo(e.ctx, token, nil)
+	if err != nil || info.Counts.Going != 1 || len(info.GoingPeople) != 1 {
+		t.Fatalf("owner should count as going by default: %+v %v", info, err)
+	}
+	if r, _ := svc.Reply(e.ctx, token, a, "going"); r.Status != "going" {
+		t.Fatalf("a should be going, got %q", r.Status)
+	}
+	if r, _ := svc.Reply(e.ctx, token, b, "going"); r.Status != "waitlist" {
+		t.Fatalf("b should be waitlisted, got %q", r.Status)
+	}
+
+	// Only the owner can change it.
+	wantStatus(t, svc.SetOwnerGoing(e.ctx, trip, a, false), 403)
+
+	// The owner steps out → b takes the spot, and the owner leaves the count.
+	if err := svc.SetOwnerGoing(e.ctx, trip, owner, false); err != nil {
+		t.Fatalf("owner not going: %v", err)
+	}
+	if !hasType(e.notifTypes(b), "waitlist_promoted") {
+		t.Fatalf("b should be promoted when the owner steps out")
+	}
+	info, _ = svc.JoinInfo(e.ctx, token, nil)
+	if info.Counts.Going != 2 || info.GoingPeople[0].Name == "owner" {
+		t.Fatalf("going should be a and b only: %+v", info)
+	}
+	// Saying it again changes nothing.
+	if err := svc.SetOwnerGoing(e.ctx, trip, owner, false); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -51,6 +51,9 @@ UPDATE trips SET archived_at = now(), updated_at = now() WHERE id = @id;
 -- name: UnarchiveTrip :exec
 UPDATE trips SET archived_at = NULL, updated_at = now() WHERE id = @id;
 
+-- name: SetOwnerGoing :exec
+UPDATE trips SET owner_going = @owner_going, updated_at = now() WHERE id = @id;
+
 -- name: DeleteTrip :exec
 DELETE FROM trips WHERE id = @id;
 

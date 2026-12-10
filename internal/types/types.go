@@ -760,3 +760,41 @@ type PoolRemindResponse struct {
 type PoolQRInput struct {
 	PaymentQR *string `json:"payment_qr"`
 }
+
+// Trip chat.
+
+// ChatUser is who wrote a message; ID is nil for a deleted account ("Former member").
+type ChatUser struct {
+	ID       *uuid.UUID `json:"id"`
+	Name     string     `json:"name"`
+	PhotoURL *string    `json:"photo_url"`
+}
+
+// ChatMessage is a chat line: kind "text", or "joined"/"left" written when someone's access changes.
+// Deleted is set only on tombstones returned by the poll, so open chats can drop them.
+type ChatMessage struct {
+	ID        uuid.UUID  `json:"id"`
+	Seq       int64      `json:"seq"`
+	Kind      string     `json:"kind"`
+	User      ChatUser   `json:"user"`
+	Body      string     `json:"body"`
+	ClientID  *uuid.UUID `json:"client_id,omitempty"`
+	WrittenAt *time.Time `json:"written_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	Deleted   bool       `json:"deleted,omitempty"`
+}
+
+type ChatPage struct {
+	Messages []ChatMessage `json:"messages"`
+	HasMore  bool          `json:"has_more"`
+}
+
+type ChatPostInput struct {
+	Body      string     `json:"body"`
+	ClientID  *uuid.UUID `json:"client_id"`
+	WrittenAt *time.Time `json:"written_at"`
+}
+
+type ChatReadInput struct {
+	Seq int64 `json:"seq"`
+}

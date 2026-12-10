@@ -8,8 +8,13 @@ ON CONFLICT (trip_id) DO UPDATE SET
     collector_id = EXCLUDED.collector_id,
     per_person = EXCLUDED.per_person,
     due_date = EXCLUDED.due_date,
+    -- The QR belongs to the collector: a new collector starts without one.
+    payment_qr = CASE WHEN trip_pools.collector_id = EXCLUDED.collector_id THEN trip_pools.payment_qr END,
     updated_at = now()
 RETURNING *;
+
+-- name: SetPoolPaymentQR :exec
+UPDATE trip_pools SET payment_qr = @payment_qr, updated_at = now() WHERE trip_id = @trip_id;
 
 -- name: DeletePool :exec
 DELETE FROM trip_pools WHERE trip_id = @trip_id;

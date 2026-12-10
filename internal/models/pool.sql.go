@@ -31,7 +31,7 @@ func (q *Queries) DeletePool(ctx context.Context, tripID uuid.UUID) error {
 }
 
 const getPool = `-- name: GetPool :one
-SELECT trip_id, collector_id, per_person, due_date, created_at, updated_at FROM trip_pools WHERE trip_id = $1
+SELECT trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr FROM trip_pools WHERE trip_id = $1
 `
 
 func (q *Queries) GetPool(ctx context.Context, tripID uuid.UUID) (TripPool, error) {
@@ -44,6 +44,7 @@ func (q *Queries) GetPool(ctx context.Context, tripID uuid.UUID) (TripPool, erro
 		&i.DueDate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PaymentQr,
 	)
 	return i, err
 }
@@ -74,6 +75,20 @@ func (q *Queries) PoolSpent(ctx context.Context, tripID uuid.UUID) (int64, error
 	return column_1, err
 }
 
+const setPoolPaymentQR = `-- name: SetPoolPaymentQR :exec
+UPDATE trip_pools SET payment_qr = $1, updated_at = now() WHERE trip_id = $2
+`
+
+type SetPoolPaymentQRParams struct {
+	PaymentQr *string   `db:"payment_qr" json:"payment_qr"`
+	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+func (q *Queries) SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error {
+	_, err := q.db.Exec(ctx, setPoolPaymentQR, arg.PaymentQr, arg.TripID)
+	return err
+}
+
 const upsertPool = `-- name: UpsertPool :one
 INSERT INTO trip_pools (trip_id, collector_id, per_person, due_date)
 VALUES ($1, $2, $3, $4)
@@ -81,8 +96,10 @@ ON CONFLICT (trip_id) DO UPDATE SET
     collector_id = EXCLUDED.collector_id,
     per_person = EXCLUDED.per_person,
     due_date = EXCLUDED.due_date,
+    -- The QR belongs to the collector: a new collector starts without one.
+    payment_qr = CASE WHEN trip_pools.collector_id = EXCLUDED.collector_id THEN trip_pools.payment_qr END,
     updated_at = now()
-RETURNING trip_id, collector_id, per_person, due_date, created_at, updated_at
+RETURNING trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr
 `
 
 type UpsertPoolParams struct {
@@ -107,6 +124,7 @@ func (q *Queries) UpsertPool(ctx context.Context, arg UpsertPoolParams) (TripPoo
 		&i.DueDate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PaymentQr,
 	)
 	return i, err
 }

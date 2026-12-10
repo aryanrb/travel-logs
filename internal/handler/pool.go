@@ -49,6 +49,22 @@ func (h *PoolHandler) Set(c echo.Context) error {
 	return responder.JSONResponse(c, res, http.StatusOK)
 }
 
+func (h *PoolHandler) SetPaymentQR(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	var in types.PoolQRInput
+	if err := bind(c, &in); err != nil {
+		return err
+	}
+	res, err := h.svc.SetPaymentQR(c.Request().Context(), id, auth.UserID(c), in)
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
 func (h *PoolHandler) Delete(c echo.Context) error {
 	id, err := pathID(c, "id")
 	if err != nil {

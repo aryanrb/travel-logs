@@ -273,6 +273,7 @@ type TripPool struct {
 	DueDate     *time.Time `db:"due_date" json:"due_date"`
 	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time  `db:"updated_at" json:"updated_at"`
+	PaymentQr   *string    `db:"payment_qr" json:"payment_qr"`
 }
 
 type User struct {

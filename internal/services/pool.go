@@ -57,8 +57,34 @@ func (s *PoolService) Get(ctx context.Context, tripID, userID uuid.UUID) (*types
 	}
 	return &types.PoolResponse{
 		Enabled: true, CollectorID: pool.CollectorID, PerPerson: pool.PerPerson,
-		DueDate: types.DateFromPtr(pool.DueDate), Collected: collected, Spent: spent,
+		DueDate: types.DateFromPtr(pool.DueDate), Collected: collected, Spent: spent, PaymentQR: pool.PaymentQr,
 	}, nil
+}
+
+// SetPaymentQR sets or clears the payment QR. Only the collector may: it's their
+// account the money goes to, so not even the owner can change it for them.
+func (s *PoolService) SetPaymentQR(ctx context.Context, tripID, userID uuid.UUID, in types.PoolQRInput) (*types.PoolResponse, error) {
+	if _, _, err := requireViewer(ctx, s.q, tripID, userID); err != nil {
+		return nil, err
+	}
+	pool, err := s.q.GetPool(ctx, tripID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.NotFound("this trip has no pool")
+		}
+		return nil, apperror.FromDB(err)
+	}
+	if pool.CollectorID != userID {
+		return nil, apperror.Forbidden("only the collector can change the payment QR")
+	}
+	qr, err := normalizeHTTPSURL(in.PaymentQR)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.q.SetPoolPaymentQR(ctx, models.SetPoolPaymentQRParams{TripID: tripID, PaymentQr: qr}); err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	return s.Get(ctx, tripID, userID)
 }
 
 // Set creates or updates the pool (owner only). The collector must be a current

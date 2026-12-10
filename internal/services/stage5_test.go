@@ -164,3 +164,58 @@ func TestPoolExpenseFromPool(t *testing.T) {
 	})
 	wantStatus(t, err, 422)
 }
+
+// Only the collector sets the payment QR; it must be an https link, empty clears
+// it, and a new collector starts without one.
+func TestPoolPaymentQR(t *testing.T) {
+	e := newPubEnv(t)
+	ps := NewPoolService()
+	owner := e.user("owner")
+	collector := e.user("collector")
+	other := e.user("other")
+	trip := e.trip(owner, "Pool QR", nil, nil)
+	e.participant(trip, collector, "collaborator", "accepted")
+	e.participant(trip, other, "collaborator", "accepted")
+
+	qr := func(s string) types.PoolQRInput { return types.PoolQRInput{PaymentQR: &s} }
+
+	// No pool yet → 404.
+	_, err := ps.SetPaymentQR(e.ctx, trip, collector, qr("https://ik.example/qr.png"))
+	wantStatus(t, err, 404)
+
+	if _, err := ps.Set(e.ctx, trip, owner, types.PoolInput{CollectorID: collector, PerPerson: 1000}); err != nil {
+		t.Fatalf("set pool: %v", err)
+	}
+	// The owner isn't the collector → 403; nor is another member.
+	_, err = ps.SetPaymentQR(e.ctx, trip, owner, qr("https://ik.example/qr.png"))
+	wantStatus(t, err, 403)
+	_, err = ps.SetPaymentQR(e.ctx, trip, other, qr("https://ik.example/qr.png"))
+	wantStatus(t, err, 403)
+	// Not https → 422.
+	_, err = ps.SetPaymentQR(e.ctx, trip, collector, qr("http://ik.example/qr.png"))
+	wantStatus(t, err, 422)
+
+	res, err := ps.SetPaymentQR(e.ctx, trip, collector, qr(" https://ik.example/qr.png "))
+	if err != nil || res.PaymentQR == nil || *res.PaymentQR != "https://ik.example/qr.png" {
+		t.Fatalf("set qr: %+v %v", res, err)
+	}
+	// Members can see it.
+	if got, _ := ps.Get(e.ctx, trip, other); got.PaymentQR == nil {
+		t.Fatalf("member should see the QR")
+	}
+	// Editing the pool with the same collector keeps it.
+	if res, _ = ps.Set(e.ctx, trip, owner, types.PoolInput{CollectorID: collector, PerPerson: 2000}); res.PaymentQR == nil {
+		t.Fatalf("same collector should keep the QR")
+	}
+	// A new collector clears it.
+	if res, _ = ps.Set(e.ctx, trip, owner, types.PoolInput{CollectorID: other, PerPerson: 2000}); res.PaymentQR != nil {
+		t.Fatalf("new collector should start without a QR: %v", *res.PaymentQR)
+	}
+	// Empty clears.
+	if _, err := ps.SetPaymentQR(e.ctx, trip, other, qr("https://ik.example/b.png")); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ = ps.SetPaymentQR(e.ctx, trip, other, qr("")); res.PaymentQR != nil {
+		t.Fatalf("empty should clear the QR")
+	}
+}

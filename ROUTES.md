@@ -380,8 +380,9 @@ paid by the collector.
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| GET | `/v1/trips/:id/pool` | viewer+ | `{enabled, collector_id, per_person, due_date, collected, spent}`. **404** when there's no pool. `collected` = completed contributions; `spent` = `from_pool` expenses. |
-| PUT | `/v1/trips/:id/pool` | owner | Create/update. Body `{collector_id, per_person, due_date\|null}`. `collector_id` must be a current member with an account. |
+| GET | `/v1/trips/:id/pool` | viewer+ | `{enabled, collector_id, per_person, due_date, collected, spent, payment_qr}`. **404** when there's no pool. `collected` = completed contributions; `spent` = `from_pool` expenses. |
+| PUT | `/v1/trips/:id/pool` | owner | Create/update. Body `{collector_id, per_person, due_date\|null}`. `collector_id` must be a current member with an account. Changing the collector clears `payment_qr`. |
+| PUT | `/v1/trips/:id/pool/qr` | collector | Body `{payment_qr}`: an `https://` image URL of the collector's payment QR, or `null`/`""` to remove it. Only the collector (not the owner) may set it. **404** when there's no pool. |
 | DELETE | `/v1/trips/:id/pool` | owner | Turn the pool off (existing contributions/expenses are kept). |
 
 Expenses accept `from_pool` (boolean) on create/update and return it; when `true`,

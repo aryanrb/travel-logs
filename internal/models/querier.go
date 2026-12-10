@@ -170,6 +170,7 @@ type Querier interface {
 	// the email itself. Leaves out the searcher and anyone blocked either way.
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
 	SetParticipantStatus(ctx context.Context, arg SetParticipantStatusParams) error
+	SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error

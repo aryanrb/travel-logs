@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"travel-service/internal/models"
 	"travel-service/internal/types"
 )
 
@@ -306,5 +307,57 @@ func TestTripDetailChatUnread(t *testing.T) {
 	d, _ = NewTripService().Get(e.ctx, trip, owner)
 	if d.ChatUnread != 0 {
 		t.Fatalf("owner unread = %d, want 0", d.ChatUnread)
+	}
+}
+
+// Within a trip, messages become visible in seq order: a poll that has moved past a seq never
+// misses a message that was still being saved with a lower one.
+func TestChatSeqFollowsCommitOrder(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewChatService()
+	owner := e.user("owner")
+	trip := e.trip(owner, "Race", nil, nil)
+	uid := owner
+
+	tx1, err := e.pool.Begin(e.ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer tx1.Rollback(e.ctx)
+	if _, err := models.New(tx1).InsertChatMessage(e.ctx, models.InsertChatMessageParams{TripID: trip, UserID: &uid, Body: "slow"}); err != nil {
+		t.Fatalf("tx1 insert: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.Post(e.ctx, trip, owner, types.ChatPostInput{Body: "fast"})
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+
+	seen := map[string]bool{}
+	var after int64
+	poll := func() {
+		page, err := svc.List(e.ctx, trip, owner, &after, nil)
+		if err != nil {
+			t.Fatalf("poll: %v", err)
+		}
+		for _, m := range page.Messages {
+			seen[m.Body] = true
+			if m.Seq > after {
+				after = m.Seq
+			}
+		}
+	}
+	poll() // while tx1 is still open
+	if err := tx1.Commit(e.ctx); err != nil {
+		t.Fatalf("tx1 commit: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("fast post: %v", err)
+	}
+	poll()
+	if !seen["slow"] || !seen["fast"] {
+		t.Fatalf("a poll missed a message: %v", seen)
 	}
 }

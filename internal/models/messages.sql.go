@@ -349,11 +349,10 @@ func (q *Queries) MarkChatRead(ctx context.Context, arg MarkChatReadParams) erro
 }
 
 const softDeleteChatMessage = `-- name: SoftDeleteChatMessage :exec
-UPDATE trip_messages
-SET deleted_at = now(), body = '', seq = nextval(pg_get_serial_sequence('trip_messages', 'seq'))
-WHERE id = $1
+UPDATE trip_messages SET deleted_at = now(), body = '' WHERE id = $1
 `
 
+// The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
 func (q *Queries) SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, softDeleteChatMessage, id)
 	return err

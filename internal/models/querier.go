@@ -200,6 +200,7 @@ type Querier interface {
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error
+	// The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
 	SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error
 	TotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	TransportBreakdown(ctx context.Context, tripID uuid.UUID) ([]TransportBreakdownRow, error)

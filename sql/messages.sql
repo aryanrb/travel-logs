@@ -43,9 +43,8 @@ SELECT EXISTS (
 )::boolean;
 
 -- name: SoftDeleteChatMessage :exec
-UPDATE trip_messages
-SET deleted_at = now(), body = '', seq = nextval(pg_get_serial_sequence('trip_messages', 'seq'))
-WHERE id = @id;
+-- The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
+UPDATE trip_messages SET deleted_at = now(), body = '' WHERE id = @id;
 
 -- name: MarkChatRead :exec
 INSERT INTO trip_chat_reads (trip_id, user_id, last_read_seq)

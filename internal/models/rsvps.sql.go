@@ -13,9 +13,14 @@ import (
 )
 
 const countGoing = `-- name: CountGoing :one
-SELECT COUNT(*)::int FROM rsvps WHERE trip_id = $1 AND status = 'going'
+SELECT (
+    (SELECT COUNT(*) FROM rsvps r WHERE r.trip_id = t.id AND r.status = 'going' AND r.user_id <> t.owner_id)
+    + CASE WHEN t.owner_going THEN 1 ELSE 0 END
+)::int
+FROM trips t WHERE t.id = $1
 `
 
+// Everyone going, the owner included unless they're only organising.
 func (q *Queries) CountGoing(ctx context.Context, tripID uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, countGoing, tripID)
 	var column_1 int32
@@ -99,10 +104,12 @@ func (q *Queries) GetRSVPByTripUser(ctx context.Context, arg GetRSVPByTripUserPa
 
 const goingPeople = `-- name: GoingPeople :many
 SELECT u.name, u.photo_url
-FROM rsvps r
-JOIN users u ON u.id = r.user_id
-WHERE r.trip_id = $1 AND r.status = 'going'
-ORDER BY r.replied_at
+FROM users u
+JOIN trips t ON t.id = $1
+LEFT JOIN rsvps r ON r.trip_id = t.id AND r.user_id = u.id
+WHERE (u.id = t.owner_id AND t.owner_going)
+   OR (u.id <> t.owner_id AND r.status = 'going')
+ORDER BY (u.id = t.owner_id) DESC, r.replied_at
 LIMIT $2::int
 `
 
@@ -116,6 +123,7 @@ type GoingPeopleRow struct {
 	PhotoUrl *string `db:"photo_url" json:"photo_url"`
 }
 
+// The owner first when they're going, then everyone else in reply order.
 func (q *Queries) GoingPeople(ctx context.Context, arg GoingPeopleParams) ([]GoingPeopleRow, error) {
 	rows, err := q.db.Query(ctx, goingPeople, arg.TripID, arg.Lim)
 	if err != nil {
@@ -182,9 +190,10 @@ func (q *Queries) ListRSVPs(ctx context.Context, tripID uuid.UUID) ([]ListRSVPsR
 
 const rSVPCounts = `-- name: RSVPCounts :one
 SELECT
-    COUNT(*) FILTER (WHERE status = 'going')::int  AS going,
-    COUNT(*) FILTER (WHERE status = 'maybe')::int  AS maybe
-FROM rsvps WHERE trip_id = $1
+    ((SELECT COUNT(*) FROM rsvps r WHERE r.trip_id = t.id AND r.status = 'going' AND r.user_id <> t.owner_id)
+        + CASE WHEN t.owner_going THEN 1 ELSE 0 END)::int AS going,
+    (SELECT COUNT(*) FROM rsvps r WHERE r.trip_id = t.id AND r.status = 'maybe' AND r.user_id <> t.owner_id)::int AS maybe
+FROM trips t WHERE t.id = $1
 `
 
 type RSVPCountsRow struct {
@@ -192,6 +201,7 @@ type RSVPCountsRow struct {
 	Maybe int32 `db:"maybe" json:"maybe"`
 }
 
+// Going includes the owner unless they're only organising.
 func (q *Queries) RSVPCounts(ctx context.Context, tripID uuid.UUID) (RSVPCountsRow, error) {
 	row := q.db.QueryRow(ctx, rSVPCounts, tripID)
 	var i RSVPCountsRow

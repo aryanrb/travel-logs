@@ -724,9 +724,14 @@ type PoolResponse struct {
 	CollectorID uuid.UUID `json:"collector_id"`
 	PerPerson   int64     `json:"per_person"`
 	DueDate     *Date     `json:"due_date"`
-	Collected   int64     `json:"collected"` // sum of completed contributions
-	Spent       int64     `json:"spent"`     // sum of from_pool expenses
+	Collected   int64     `json:"collected"`  // sum of completed contributions
+	Spent       int64     `json:"spent"`      // sum of from_pool expenses
 	PaymentQR   *string   `json:"payment_qr"` // image of the collector's payment QR, if they added one
+}
+
+// OwnerGoingInput says whether the trip's owner is going or only organising.
+type OwnerGoingInput struct {
+	Going *bool `json:"going"`
 }
 
 // PoolQRInput sets (https:// image URL) or clears (null or "") the pool's payment QR.

@@ -23,6 +23,7 @@ type Querier interface {
 	CountFollowers(ctx context.Context, userID uuid.UUID) (int32, error)
 	CountFollowing(ctx context.Context, userID uuid.UUID) (int32, error)
 	CountFriends(ctx context.Context, userID uuid.UUID) (int32, error)
+	// Everyone going, the owner included unless they're only organising.
 	CountGoing(ctx context.Context, tripID uuid.UUID) (int32, error)
 	CountLikes(ctx context.Context, tripID uuid.UUID) (int32, error)
 	CountPublicTripsByOwner(ctx context.Context, ownerID uuid.UUID) (int32, error)
@@ -74,6 +75,7 @@ type Querier interface {
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetUsersByIDsRow, error)
+	// The owner first when they're going, then everyone else in reply order.
 	GoingPeople(ctx context.Context, arg GoingPeopleParams) ([]GoingPeopleRow, error)
 	InsertCategoryBudget(ctx context.Context, arg InsertCategoryBudgetParams) error
 	InsertComment(ctx context.Context, arg InsertCommentParams) (Comment, error)
@@ -159,6 +161,7 @@ type Querier interface {
 	PoolSpent(ctx context.Context, tripID uuid.UUID) (int64, error)
 	PublicCategoryBreakdown(ctx context.Context, tripID uuid.UUID) ([]PublicCategoryBreakdownRow, error)
 	PublicTotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Going includes the owner unless they're only organising.
 	RSVPCounts(ctx context.Context, tripID uuid.UUID) (RSVPCountsRow, error)
 	ResetInviteLinkToken(ctx context.Context, arg ResetInviteLinkTokenParams) (InviteLink, error)
 	// Revokes a user's access to a trip (RSVP changed away from Going / reply removed).
@@ -169,6 +172,7 @@ type Querier interface {
 	// wildcards in what was typed already escaped), or exactly @email. Never returns
 	// the email itself. Leaves out the searcher and anyone blocked either way.
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
+	SetOwnerGoing(ctx context.Context, arg SetOwnerGoingParams) error
 	SetParticipantStatus(ctx context.Context, arg SetParticipantStatusParams) error
 	SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error

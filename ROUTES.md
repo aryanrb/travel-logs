@@ -120,6 +120,7 @@ it and reply **Going / Maybe / Can't go**.
 | GET | `/v1/trips/:id/rsvps` | owner | `{rsvps: [{id, user_id, name, photo_url, status, replied_at}]}`. |
 | POST | `/v1/trips/:id/rsvps/:rsvpId/approve` | owner | Approve a `requested` reply → going (or waitlist if full) / maybe per what they chose. |
 | DELETE | `/v1/trips/:id/rsvps/:rsvpId` | owner | Remove a reply; for a Going person also revokes access and promotes the waitlist. |
+| PUT | `/v1/trips/:id/owner-going` | owner | Body `{going: bool}`. Whether the owner is going or only organising (trip field `owner_going`, default `true`). Stepping out promotes the waitlist. |
 | GET | `/v1/join/:token` | public (optional auth) | Invitee view (see below). **404** when the token is unknown/turned off/reset. |
 | PUT | `/v1/join/:token/rsvp` | user | Reply. Body `{status: going\|maybe\|declined}`. Returns `{status, trip_id}` — `status` is what actually happened (may be `waitlist` or `requested`). |
 
@@ -127,7 +128,7 @@ it and reply **Going / Maybe / Can't go**.
 - **Maybe** → accepted viewer (read access, no spot, not in expense splits).
 - **Can't go** → recorded only; changing away from Going revokes access.
 - `join_mode`: `anyone`, `friends` (owner's friends only, else 403), `approval` (going/maybe become `requested` until approved).
-- `spots` caps Going; overflow becomes `waitlist`; a freed spot auto-promotes the earliest waitlisted person (notified `waitlist_promoted`).
+- `spots` caps Going, **the owner included** while `owner_going` is true (Going counts and `going_people` include them, first); overflow becomes `waitlist`; a freed spot auto-promotes the earliest waitlisted person (notified `waitlist_promoted`).
 - Past `reply_by` → link closed to replies (403); `active:false` → link `404`s.
 - Blocked people (either direction) can't reply.
 

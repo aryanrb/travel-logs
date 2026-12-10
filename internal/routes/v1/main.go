@@ -90,6 +90,7 @@ func Load(router *echo.Group) {
 	t.GET("/:id/rsvps", rsvp.ListRSVPs)
 	t.POST("/:id/rsvps/:rsvpId/approve", rsvp.Approve)
 	t.DELETE("/:id/rsvps/:rsvpId", rsvp.DeleteRSVP)
+	t.PUT("/:id/owner-going", rsvp.SetOwnerGoing)
 
 	// Participants & invitations
 	t.POST("/:id/participants", ph.Invite)

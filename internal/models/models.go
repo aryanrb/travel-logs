@@ -218,6 +218,7 @@ type Trip struct {
 	BudgetAmount    *int64     `db:"budget_amount" json:"budget_amount"`
 	StartLat        *float64   `db:"start_lat" json:"start_lat"`
 	StartLng        *float64   `db:"start_lng" json:"start_lng"`
+	OwnerGoing      bool       `db:"owner_going" json:"owner_going"`
 }
 
 type TripCategoryBudget struct {

@@ -9,6 +9,7 @@ import (
 	"travel-service/internal/auth"
 	service "travel-service/internal/services"
 	"travel-service/internal/types"
+	"travel-service/internal/utils/apperror"
 	"travel-service/internal/utils/responder"
 )
 
@@ -88,6 +89,24 @@ func (h *RSVPHandler) Approve(c echo.Context) error {
 		return err
 	}
 	return responder.JSONResponse(c, "approved", http.StatusOK)
+}
+
+func (h *RSVPHandler) SetOwnerGoing(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	var in types.OwnerGoingInput
+	if err := bind(c, &in); err != nil {
+		return err
+	}
+	if in.Going == nil {
+		return apperror.UnprocessableEntity("going is required (true or false)")
+	}
+	if err := h.svc.SetOwnerGoing(c.Request().Context(), id, auth.UserID(c), *in.Going); err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, map[string]bool{"going": *in.Going}, http.StatusOK)
 }
 
 func (h *RSVPHandler) DeleteRSVP(c echo.Context) error {

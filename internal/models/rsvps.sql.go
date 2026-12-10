@@ -38,7 +38,7 @@ func (q *Queries) DeleteRSVP(ctx context.Context, id uuid.UUID) error {
 }
 
 const earliestWaitlisted = `-- name: EarliestWaitlisted :one
-SELECT id, trip_id, user_id, status, chosen, created_at, replied_at FROM rsvps
+SELECT id, trip_id, user_id, status, chosen, created_at, replied_at, invited_by FROM rsvps
 WHERE trip_id = $1 AND status = 'waitlist'
 ORDER BY replied_at, created_at
 LIMIT 1
@@ -55,12 +55,13 @@ func (q *Queries) EarliestWaitlisted(ctx context.Context, tripID uuid.UUID) (Rsv
 		&i.Chosen,
 		&i.CreatedAt,
 		&i.RepliedAt,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const getRSVP = `-- name: GetRSVP :one
-SELECT id, trip_id, user_id, status, chosen, created_at, replied_at FROM rsvps WHERE id = $1
+SELECT id, trip_id, user_id, status, chosen, created_at, replied_at, invited_by FROM rsvps WHERE id = $1
 `
 
 func (q *Queries) GetRSVP(ctx context.Context, id uuid.UUID) (Rsvp, error) {
@@ -74,12 +75,13 @@ func (q *Queries) GetRSVP(ctx context.Context, id uuid.UUID) (Rsvp, error) {
 		&i.Chosen,
 		&i.CreatedAt,
 		&i.RepliedAt,
+		&i.InvitedBy,
 	)
 	return i, err
 }
 
 const getRSVPByTripUser = `-- name: GetRSVPByTripUser :one
-SELECT id, trip_id, user_id, status, chosen, created_at, replied_at FROM rsvps WHERE trip_id = $1 AND user_id = $2
+SELECT id, trip_id, user_id, status, chosen, created_at, replied_at, invited_by FROM rsvps WHERE trip_id = $1 AND user_id = $2
 `
 
 type GetRSVPByTripUserParams struct {
@@ -98,6 +100,7 @@ func (q *Queries) GetRSVPByTripUser(ctx context.Context, arg GetRSVPByTripUserPa
 		&i.Chosen,
 		&i.CreatedAt,
 		&i.RepliedAt,
+		&i.InvitedBy,
 	)
 	return i, err
 }
@@ -199,20 +202,22 @@ func (q *Queries) HeadcountsForTrips(ctx context.Context, ids []uuid.UUID) ([]He
 }
 
 const listRSVPs = `-- name: ListRSVPs :many
-SELECT r.id, r.user_id, u.name, u.photo_url, r.status, r.replied_at
+SELECT r.id, r.user_id, u.name, u.photo_url, r.status, r.replied_at, ib.name AS invited_by_name
 FROM rsvps r
 JOIN users u ON u.id = r.user_id
+LEFT JOIN users ib ON ib.id = r.invited_by
 WHERE r.trip_id = $1
 ORDER BY r.replied_at
 `
 
 type ListRSVPsRow struct {
-	ID        uuid.UUID `db:"id" json:"id"`
-	UserID    uuid.UUID `db:"user_id" json:"user_id"`
-	Name      string    `db:"name" json:"name"`
-	PhotoUrl  *string   `db:"photo_url" json:"photo_url"`
-	Status    string    `db:"status" json:"status"`
-	RepliedAt time.Time `db:"replied_at" json:"replied_at"`
+	ID            uuid.UUID `db:"id" json:"id"`
+	UserID        uuid.UUID `db:"user_id" json:"user_id"`
+	Name          string    `db:"name" json:"name"`
+	PhotoUrl      *string   `db:"photo_url" json:"photo_url"`
+	Status        string    `db:"status" json:"status"`
+	RepliedAt     time.Time `db:"replied_at" json:"replied_at"`
+	InvitedByName *string   `db:"invited_by_name" json:"invited_by_name"`
 }
 
 func (q *Queries) ListRSVPs(ctx context.Context, tripID uuid.UUID) ([]ListRSVPsRow, error) {
@@ -231,6 +236,7 @@ func (q *Queries) ListRSVPs(ctx context.Context, tripID uuid.UUID) ([]ListRSVPsR
 			&i.PhotoUrl,
 			&i.Status,
 			&i.RepliedAt,
+			&i.InvitedByName,
 		); err != nil {
 			return nil, err
 		}
@@ -278,28 +284,32 @@ func (q *Queries) SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) er
 }
 
 const upsertRSVP = `-- name: UpsertRSVP :one
-INSERT INTO rsvps (trip_id, user_id, status, chosen, replied_at)
-VALUES ($1, $2, $3, $4, now())
+INSERT INTO rsvps (trip_id, user_id, status, chosen, invited_by, replied_at)
+VALUES ($1, $2, $3, $4, $5, now())
 ON CONFLICT (trip_id, user_id) DO UPDATE SET
     status = EXCLUDED.status,
     chosen = EXCLUDED.chosen,
+    invited_by = COALESCE(rsvps.invited_by, EXCLUDED.invited_by),
     replied_at = now()
-RETURNING id, trip_id, user_id, status, chosen, created_at, replied_at
+RETURNING id, trip_id, user_id, status, chosen, created_at, replied_at, invited_by
 `
 
 type UpsertRSVPParams struct {
-	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
-	UserID uuid.UUID `db:"user_id" json:"user_id"`
-	Status string    `db:"status" json:"status"`
-	Chosen string    `db:"chosen" json:"chosen"`
+	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID    uuid.UUID  `db:"user_id" json:"user_id"`
+	Status    string     `db:"status" json:"status"`
+	Chosen    string     `db:"chosen" json:"chosen"`
+	InvitedBy *uuid.UUID `db:"invited_by" json:"invited_by"`
 }
 
+// invited_by is kept once set: whoever first brought someone keeps the credit.
 func (q *Queries) UpsertRSVP(ctx context.Context, arg UpsertRSVPParams) (Rsvp, error) {
 	row := q.db.QueryRow(ctx, upsertRSVP,
 		arg.TripID,
 		arg.UserID,
 		arg.Status,
 		arg.Chosen,
+		arg.InvitedBy,
 	)
 	var i Rsvp
 	err := row.Scan(
@@ -310,6 +320,7 @@ func (q *Queries) UpsertRSVP(ctx context.Context, arg UpsertRSVPParams) (Rsvp, e
 		&i.Chosen,
 		&i.CreatedAt,
 		&i.RepliedAt,
+		&i.InvitedBy,
 	)
 	return i, err
 }

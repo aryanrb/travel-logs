@@ -26,6 +26,7 @@ func Load(router *echo.Group) {
 	poolH := handlers.NewPoolHandler()
 	cmt := handlers.NewCommentHandler()
 	nh := handlers.NewNotificationHandler()
+	chat := handlers.NewChatHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	router.POST("/auth/register", ah.Register)
@@ -82,6 +83,12 @@ func Load(router *echo.Group) {
 	t.GET("/:id/activity", ev.Activity)
 	t.POST("/:id/destinations", th.AddDestination)
 	t.DELETE("/:id/destinations/:destID", th.DeleteDestination)
+
+	// Trip chat (everyone on the trip)
+	t.GET("/:id/messages", chat.List)
+	t.POST("/:id/messages", chat.Post)
+	t.POST("/:id/messages/read", chat.MarkRead)
+	t.DELETE("/:id/messages/:messageId", chat.Delete)
 
 	// RSVP invite links (organiser = trip owner)
 	t.GET("/:id/invite-link", rsvp.GetLink)

@@ -171,13 +171,13 @@ func TestRSVPFriendsMode(t *testing.T) {
 	token := e.link(owner, trip, types.InviteLinkInput{Active: true, JoinMode: "friends", Role: "viewer"})
 
 	// Non-friend rejected.
-	_, err := rsvp.Reply(e.ctx, token, stranger, "going")
+	_, err := rsvp.Reply(e.ctx, token, stranger, "going", nil)
 	wantStatus(t, err, 403)
 
 	// Become friends with the owner, then it works.
 	_ = soc.Friend(e.ctx, pal, owner)
 	_ = soc.Friend(e.ctx, owner, pal) // accept
-	r, err := rsvp.Reply(e.ctx, token, pal, "going")
+	r, err := rsvp.Reply(e.ctx, token, pal, "going", nil)
 	if err != nil || r.Status != "going" {
 		t.Fatalf("friend should be able to go: %+v %v", r, err)
 	}

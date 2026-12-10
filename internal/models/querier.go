@@ -19,6 +19,9 @@ type Querier interface {
 	// Every user id blocked by @user_id or who blocks @user_id (either direction).
 	BlockedUserIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 	CategoryBreakdown(ctx context.Context, tripID uuid.UUID) ([]CategoryBreakdownRow, error)
+	ChatHasBefore(ctx context.Context, arg ChatHasBeforeParams) (bool, error)
+	// Others' messages since you last read; joined/left lines don't count.
+	ChatUnread(ctx context.Context, arg ChatUnreadParams) (int32, error)
 	ConfirmSettlement(ctx context.Context, id uuid.UUID) error
 	CountFollowers(ctx context.Context, userID uuid.UUID) (int32, error)
 	CountFollowing(ctx context.Context, userID uuid.UUID) (int32, error)
@@ -50,6 +53,8 @@ type Querier interface {
 	// ─── Follows ──────────────────────────────────────────────────────────────────
 	Follow(ctx context.Context, arg FollowParams) error
 	FollowedIDs(ctx context.Context, followerID uuid.UUID) ([]uuid.UUID, error)
+	GetChatMessage(ctx context.Context, id uuid.UUID) (TripMessage, error)
+	GetChatMessageByClientID(ctx context.Context, arg GetChatMessageByClientIDParams) (TripMessage, error)
 	GetComment(ctx context.Context, id uuid.UUID) (Comment, error)
 	GetEntry(ctx context.Context, id uuid.UUID) (TimelineEntry, error)
 	GetExpense(ctx context.Context, id uuid.UUID) (Expense, error)
@@ -82,6 +87,8 @@ type Querier interface {
 	// Going/Maybe counts (owner included as for spots) and spot limit.
 	HeadcountsForTrips(ctx context.Context, ids []uuid.UUID) ([]HeadcountsForTripsRow, error)
 	InsertCategoryBudget(ctx context.Context, arg InsertCategoryBudgetParams) error
+	// No row comes back when this client_id was already sent (see GetChatMessageByClientID).
+	InsertChatMessage(ctx context.Context, arg InsertChatMessageParams) (TripMessage, error)
 	InsertComment(ctx context.Context, arg InsertCommentParams) (Comment, error)
 	InsertDestination(ctx context.Context, arg InsertDestinationParams) (TripDestination, error)
 	InsertEntry(ctx context.Context, arg InsertEntryParams) (TimelineEntry, error)
@@ -113,6 +120,11 @@ type Querier interface {
 	ListBlocked(ctx context.Context, blockerID uuid.UUID) ([]ListBlockedRow, error)
 	ListCategoryBudgets(ctx context.Context, tripID uuid.UUID) ([]TripCategoryBudget, error)
 	ListCategoryBudgetsForTrips(ctx context.Context, tripIds []uuid.UUID) ([]TripCategoryBudget, error)
+	// The poll: everything since `after`, deleted messages included so open chats drop them.
+	ListChatAfter(ctx context.Context, arg ListChatAfterParams) ([]ListChatAfterRow, error)
+	ListChatBefore(ctx context.Context, arg ListChatBeforeParams) ([]ListChatBeforeRow, error)
+	// Newest first; the service puts them back in order.
+	ListChatLatest(ctx context.Context, arg ListChatLatestParams) ([]ListChatLatestRow, error)
 	// replies cascade
 	// Oldest first (replies interleaved by created_at; the client groups by parent_id),
 	// keyset-paged on the optional `after` cursor. Comments by @blocked ids are hidden.
@@ -158,6 +170,7 @@ type Querier interface {
 	ListTripPhotos(ctx context.Context, tripID uuid.UUID) ([]Photo, error)
 	ListTripShares(ctx context.Context, tripID uuid.UUID) ([]ListTripSharesRow, error)
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
+	MarkChatRead(ctx context.Context, arg MarkChatReadParams) error
 	MarkNotificationsRead(ctx context.Context, arg MarkNotificationsReadParams) error
 	// Sum of completed contributions into the pool.
 	PoolCollected(ctx context.Context, tripID uuid.UUID) (int64, error)
@@ -187,6 +200,8 @@ type Querier interface {
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error
+	// The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
+	SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error
 	TotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	TransportBreakdown(ctx context.Context, tripID uuid.UUID) ([]TransportBreakdownRow, error)
 	UnarchiveTrip(ctx context.Context, id uuid.UUID) error
@@ -216,6 +231,7 @@ type Querier interface {
 	// insert (keeps the current token on update; use ResetInviteLinkToken to rotate).
 	UpsertInviteLink(ctx context.Context, arg UpsertInviteLinkParams) (InviteLink, error)
 	UpsertPool(ctx context.Context, arg UpsertPoolParams) (TripPool, error)
+	// invited_by is kept once set: whoever first brought someone keeps the credit.
 	UpsertRSVP(ctx context.Context, arg UpsertRSVPParams) (Rsvp, error)
 	// RSVP Going/Maybe grants accepted access with the given role, creating or
 	// reactivating the (trip, user) participant row.

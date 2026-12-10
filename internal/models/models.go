@@ -131,13 +131,14 @@ type Report struct {
 }
 
 type Rsvp struct {
-	ID        uuid.UUID `db:"id" json:"id"`
-	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
-	UserID    uuid.UUID `db:"user_id" json:"user_id"`
-	Status    string    `db:"status" json:"status"`
-	Chosen    string    `db:"chosen" json:"chosen"`
-	CreatedAt time.Time `db:"created_at" json:"created_at"`
-	RepliedAt time.Time `db:"replied_at" json:"replied_at"`
+	ID        uuid.UUID  `db:"id" json:"id"`
+	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID    uuid.UUID  `db:"user_id" json:"user_id"`
+	Status    string     `db:"status" json:"status"`
+	Chosen    string     `db:"chosen" json:"chosen"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+	RepliedAt time.Time  `db:"replied_at" json:"replied_at"`
+	InvitedBy *uuid.UUID `db:"invited_by" json:"invited_by"`
 }
 
 type SavedTrip struct {
@@ -227,6 +228,12 @@ type TripCategoryBudget struct {
 	Amount   int64     `db:"amount" json:"amount"`
 }
 
+type TripChatRead struct {
+	TripID      uuid.UUID `db:"trip_id" json:"trip_id"`
+	UserID      uuid.UUID `db:"user_id" json:"user_id"`
+	LastReadSeq int64     `db:"last_read_seq" json:"last_read_seq"`
+}
+
 type TripDestination struct {
 	ID          uuid.UUID  `db:"id" json:"id"`
 	TripID      uuid.UUID  `db:"trip_id" json:"trip_id"`
@@ -253,6 +260,19 @@ type TripLike struct {
 	UserID    uuid.UUID `db:"user_id" json:"user_id"`
 	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+type TripMessage struct {
+	ID        uuid.UUID  `db:"id" json:"id"`
+	Seq       int64      `db:"seq" json:"seq"`
+	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID    *uuid.UUID `db:"user_id" json:"user_id"`
+	Kind      string     `db:"kind" json:"kind"`
+	Body      string     `db:"body" json:"body"`
+	ClientID  *uuid.UUID `db:"client_id" json:"client_id"`
+	WrittenAt *time.Time `db:"written_at" json:"written_at"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+	DeletedAt *time.Time `db:"deleted_at" json:"deleted_at"`
 }
 
 type TripParticipant struct {

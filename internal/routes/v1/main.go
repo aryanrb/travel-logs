@@ -136,6 +136,7 @@ func Load(router *echo.Group) {
 	t.PUT("/:id/pool", poolH.Set)
 	t.DELETE("/:id/pool", poolH.Delete)
 	t.PUT("/:id/pool/qr", poolH.SetPaymentQR)
+	t.POST("/:id/pool/remind", poolH.Remind)
 
 	// Summary
 	t.GET("/:id/summary", smh.Get)

@@ -58,3 +58,20 @@ WHERE (u.id = t.owner_id AND t.owner_going)
    OR (u.id <> t.owner_id AND r.status = 'going')
 ORDER BY (u.id = t.owner_id) DESC, r.replied_at
 LIMIT sqlc.arg(lim)::int;
+
+-- name: HeadcountsForTrips :many
+-- For trip cards and headers: who's on each trip (accepted participants, plus
+-- the owner unless only organising) and, when an invite link is on, its
+-- Going/Maybe counts (owner included as for spots) and spot limit.
+SELECT
+    t.id AS trip_id,
+    ((SELECT COUNT(*) FROM trip_participants p WHERE p.trip_id = t.id AND p.status = 'accepted')
+        + CASE WHEN t.owner_going THEN 1 ELSE 0 END)::int AS members,
+    (l.id IS NOT NULL)::boolean AS has_link,
+    ((SELECT COUNT(*) FROM rsvps r WHERE r.trip_id = t.id AND r.status = 'going' AND r.user_id <> t.owner_id)
+        + CASE WHEN t.owner_going THEN 1 ELSE 0 END)::int AS going,
+    (SELECT COUNT(*) FROM rsvps r WHERE r.trip_id = t.id AND r.status = 'maybe' AND r.user_id <> t.owner_id)::int AS maybe,
+    l.spots
+FROM trips t
+LEFT JOIN invite_links l ON l.trip_id = t.id AND l.active
+WHERE t.id = ANY(@ids::uuid[]);

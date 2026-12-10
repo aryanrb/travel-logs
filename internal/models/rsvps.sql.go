@@ -144,6 +144,60 @@ func (q *Queries) GoingPeople(ctx context.Context, arg GoingPeopleParams) ([]Goi
 	return items, nil
 }
 
+const headcountsForTrips = `-- name: HeadcountsForTrips :many
+SELECT
+    t.id AS trip_id,
+    ((SELECT COUNT(*) FROM trip_participants p WHERE p.trip_id = t.id AND p.status = 'accepted')
+        + CASE WHEN t.owner_going THEN 1 ELSE 0 END)::int AS members,
+    (l.id IS NOT NULL)::boolean AS has_link,
+    ((SELECT COUNT(*) FROM rsvps r WHERE r.trip_id = t.id AND r.status = 'going' AND r.user_id <> t.owner_id)
+        + CASE WHEN t.owner_going THEN 1 ELSE 0 END)::int AS going,
+    (SELECT COUNT(*) FROM rsvps r WHERE r.trip_id = t.id AND r.status = 'maybe' AND r.user_id <> t.owner_id)::int AS maybe,
+    l.spots
+FROM trips t
+LEFT JOIN invite_links l ON l.trip_id = t.id AND l.active
+WHERE t.id = ANY($1::uuid[])
+`
+
+type HeadcountsForTripsRow struct {
+	TripID  uuid.UUID `db:"trip_id" json:"trip_id"`
+	Members int32     `db:"members" json:"members"`
+	HasLink bool      `db:"has_link" json:"has_link"`
+	Going   int32     `db:"going" json:"going"`
+	Maybe   int32     `db:"maybe" json:"maybe"`
+	Spots   *int32    `db:"spots" json:"spots"`
+}
+
+// For trip cards and headers: who's on each trip (accepted participants, plus
+// the owner unless only organising) and, when an invite link is on, its
+// Going/Maybe counts (owner included as for spots) and spot limit.
+func (q *Queries) HeadcountsForTrips(ctx context.Context, ids []uuid.UUID) ([]HeadcountsForTripsRow, error) {
+	rows, err := q.db.Query(ctx, headcountsForTrips, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HeadcountsForTripsRow{}
+	for rows.Next() {
+		var i HeadcountsForTripsRow
+		if err := rows.Scan(
+			&i.TripID,
+			&i.Members,
+			&i.HasLink,
+			&i.Going,
+			&i.Maybe,
+			&i.Spots,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRSVPs = `-- name: ListRSVPs :many
 SELECT r.id, r.user_id, u.name, u.photo_url, r.status, r.replied_at
 FROM rsvps r

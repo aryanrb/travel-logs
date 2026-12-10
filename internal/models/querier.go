@@ -77,6 +77,10 @@ type Querier interface {
 	GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetUsersByIDsRow, error)
 	// The owner first when they're going, then everyone else in reply order.
 	GoingPeople(ctx context.Context, arg GoingPeopleParams) ([]GoingPeopleRow, error)
+	// For trip cards and headers: who's on each trip (accepted participants, plus
+	// the owner unless only organising) and, when an invite link is on, its
+	// Going/Maybe counts (owner included as for spots) and spot limit.
+	HeadcountsForTrips(ctx context.Context, ids []uuid.UUID) ([]HeadcountsForTripsRow, error)
 	InsertCategoryBudget(ctx context.Context, arg InsertCategoryBudgetParams) error
 	InsertComment(ctx context.Context, arg InsertCommentParams) (Comment, error)
 	InsertDestination(ctx context.Context, arg InsertDestinationParams) (TripDestination, error)
@@ -157,6 +161,10 @@ type Querier interface {
 	MarkNotificationsRead(ctx context.Context, arg MarkNotificationsReadParams) error
 	// Sum of completed contributions into the pool.
 	PoolCollected(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Everyone asked to pay into the pool: accepted members who share costs, the
+	// owner unless only organising, never the collector; with what's confirmed and
+	// what's still waiting for the collector to confirm.
+	PoolPayers(ctx context.Context, tripID uuid.UUID) ([]PoolPayersRow, error)
 	// Sum of expenses paid from the pool.
 	PoolSpent(ctx context.Context, tripID uuid.UUID) (int64, error)
 	PublicCategoryBreakdown(ctx context.Context, tripID uuid.UUID) ([]PublicCategoryBreakdownRow, error)
@@ -175,6 +183,7 @@ type Querier interface {
 	SetOwnerGoing(ctx context.Context, arg SetOwnerGoingParams) error
 	SetParticipantStatus(ctx context.Context, arg SetParticipantStatusParams) error
 	SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error
+	SetPoolReminded(ctx context.Context, tripID uuid.UUID) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error

@@ -271,3 +271,59 @@ func TestPoolPaymentsCollectorOnly(t *testing.T) {
 		t.Fatalf("collector delete: %v", err)
 	}
 }
+
+// A new pool notifies everyone who pays in; reminders reach only those who still
+// owe (ignoring the collector and anyone whose payment is waiting on them), come
+// only from the collector, and at most once a day.
+func TestPoolStartedAndReminders(t *testing.T) {
+	e := newPubEnv(t)
+	ps := NewPoolService()
+	ss := NewSettlementService()
+	owner := e.user("owner")
+	collector := e.user("collector")
+	paid := e.user("paid")
+	waiting := e.user("waiting")
+	owes := e.user("owes")
+	viewer := e.user("viewer")
+	trip := e.trip(owner, "Reminders", nil, nil)
+	for _, u := range []uuid.UUID{collector, paid, waiting, owes} {
+		e.participant(trip, u, "collaborator", "accepted")
+	}
+	e.participant(trip, viewer, "viewer", "accepted")
+
+	if _, err := ps.Set(e.ctx, trip, owner, types.PoolInput{CollectorID: collector, PerPerson: 1000}); err != nil {
+		t.Fatalf("set pool: %v", err)
+	}
+	for _, u := range []uuid.UUID{collector, paid, waiting, owes} {
+		if !hasType(e.notifTypes(u), "pool_started") != (u == collector) {
+			t.Fatalf("pool_started for %v wrong", u)
+		}
+	}
+	if hasType(e.notifTypes(viewer), "pool_started") {
+		t.Fatalf("viewers don't pay in")
+	}
+	// Editing the pool doesn't announce it again.
+	if _, err := ps.Set(e.ctx, trip, owner, types.PoolInput{CollectorID: collector, PerPerson: 1000}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ss.Create(e.ctx, trip, collector, contribInput(paid, collector, 1000, "completed", "contribution")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ss.Create(e.ctx, trip, waiting, contribInput(waiting, collector, 1000, "pending", "contribution")); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ps.Remind(e.ctx, trip, owner)
+	wantStatus(t, err, 403)
+	res, err := ps.Remind(e.ctx, trip, collector)
+	// The owner is going by default, so owes too: owner + owes.
+	if err != nil || res.Reminded != 2 {
+		t.Fatalf("remind: %+v %v", res, err)
+	}
+	if !hasType(e.notifTypes(owes), "pool_reminder") || hasType(e.notifTypes(paid), "pool_reminder") || hasType(e.notifTypes(waiting), "pool_reminder") {
+		t.Fatalf("reminders went to the wrong people")
+	}
+	_, err = ps.Remind(e.ctx, trip, collector)
+	wantStatus(t, err, 429)
+}

@@ -64,7 +64,11 @@ the contract for the frontend.
 
 Every **trip object** (owned/shared list, detail, and POST/PUT/budget responses)
 includes `owner_name` (no email), `budget_amount` (or null), `category_budgets`
-(`[]` when none), and `start_lat`/`start_lng`. Destinations include `lat`/`lng`.
+(`[]` when none), `start_lat`/`start_lng`, `owner_going`, and `headcount`:
+`{members, going, maybe, spots}`. `members` = accepted participants plus the owner
+unless only organising; `going`/`maybe`/`spots` come from the invite link (owner
+counted in `going` likewise) and are null when the trip has no active link.
+Destinations include `lat`/`lng`.
 Budget `category` must be one of: food, transport, accommodation, activities,
 shopping, groceries, entertainment, health, fees, other. 422 for invalid amounts,
 duplicate or unknown categories.
@@ -204,6 +208,8 @@ since blocked (either direction) are hidden from the list.
 | `follow` | them | a new follower |
 | `like` | trip owner | a like |
 | `pool_contribution` | collector | a member says they've paid in (pending) |
+| `pool_started` | each member who pays in | the owner set up a trip pool |
+| `pool_reminder` | each member who still owes | the collector sent a reminder |
 | `settlement_pending` | receiver (or the owner, for someone without an account) | a repayment waits for them to confirm it |
 | `settlement_confirmed` | the payer | their repayment was confirmed |
 | `trip_invite` | the invitee | they were invited to a trip |
@@ -383,8 +389,9 @@ paid by the collector.
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| GET | `/v1/trips/:id/pool` | viewer+ | `{enabled, collector_id, per_person, due_date, collected, spent, payment_qr}`. **404** when there's no pool. `collected` = completed contributions; `spent` = `from_pool` expenses. |
+| GET | `/v1/trips/:id/pool` | viewer+ | `{enabled, collector_id, per_person, due_date, collected, spent, payment_qr, reminded_at}`. **404** when there's no pool. `collected` = completed contributions; `spent` = `from_pool` expenses. |
 | PUT | `/v1/trips/:id/pool` | owner | Create/update. Body `{collector_id, per_person, due_date\|null}`. `collector_id` must be a current member with an account. Changing the collector clears `payment_qr`. |
+| POST | `/v1/trips/:id/pool/remind` | collector | Notify everyone who still owes (`pool_reminder`): members who share costs and the owner unless only organising, minus the collector and anyone whose confirmed + pending payments cover their share. Returns `{reminded}`. **429** within 24 h of the last reminder. |
 | PUT | `/v1/trips/:id/pool/qr` | collector | Body `{payment_qr}`: an `https://` image URL of the collector's payment QR, or `null`/`""` to remove it. Only the collector (not the owner) may set it. **404** when there's no pool. |
 | DELETE | `/v1/trips/:id/pool` | owner | Turn the pool off (existing contributions/expenses are kept). |
 

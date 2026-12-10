@@ -275,6 +275,7 @@ type TripPool struct {
 	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time  `db:"updated_at" json:"updated_at"`
 	PaymentQr   *string    `db:"payment_qr" json:"payment_qr"`
+	RemindedAt  *time.Time `db:"reminded_at" json:"reminded_at"`
 }
 
 type User struct {

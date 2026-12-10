@@ -353,8 +353,8 @@ Split rules:
 | GET | `/v1/trips/:id/balances` | viewer+ | Net balance per party. |
 | GET | `/v1/trips/:id/settlements` | viewer+ | List settlements (repayments & pool contributions). |
 | POST | `/v1/trips/:id/settlements` | collaborator+ | Record a settlement. |
-| POST | `/v1/trips/:id/settlements/:sid/confirm` | receiver or owner | Mark a `pending` settlement `completed`. |
-| DELETE | `/v1/trips/:id/settlements/:sid` | owner, or collaborator who recorded it | Delete a settlement. |
+| POST | `/v1/trips/:id/settlements/:sid/confirm` | receiver or owner (contribution: collector only) | Mark a `pending` settlement `completed`. |
+| DELETE | `/v1/trips/:id/settlements/:sid` | owner, or collaborator who recorded it (contribution: collector only) | Delete a settlement. |
 
 **Settlement body:**
 ```json
@@ -369,8 +369,10 @@ Split rules:
 }
 ```
 `kind` is returned on settlement responses. A **pending contribution** notifies
-the collector (`pool_contribution`); only the receiver (collector) or trip owner
-can confirm it.
+the collector (`pool_contribution`). Pool money is the collector's alone to manage:
+only the collector can record a contribution for someone else or as `completed`,
+confirm one, or delete one; not even the owner can. Anyone else may only record
+their own contribution, which is stored `pending` (403 otherwise).
 
 ### Trip pool (optional)
 

@@ -223,12 +223,18 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 			return nil, apperror.UnprocessableEntity("a contribution must be paid to the pool collector")
 		}
 		collectorID = &pool.CollectorID
+		// Pool money is the collector's to track: anyone else may only say they've
+		// paid in themselves, and not even the owner can record it for someone.
+		if userID != pool.CollectorID && (fromUser == nil || *fromUser != userID) {
+			return nil, apperror.Forbidden("only the collector can record payments into the pool for other people")
+		}
 	}
 
 	// Money counts only once the receiver agrees it arrived: only the receiver or
-	// the trip owner may record a settlement completed. Anyone else's is stored
-	// pending, whatever was sent, until confirmed (core money rule).
-	canComplete := role == RoleOwner || (toUser != nil && *toUser == userID)
+	// the trip owner may record a settlement completed (for the pool, only the
+	// collector). Anyone else's is stored pending, whatever was sent, until
+	// confirmed (core money rule).
+	canComplete := (role == RoleOwner && kind != "contribution") || (toUser != nil && *toUser == userID)
 	status = settlementStatus(status, canComplete)
 
 	st, err := qtx.InsertSettlement(ctx, models.InsertSettlementParams{
@@ -275,8 +281,8 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 	return &st, nil
 }
 
-// Confirm marks a pending settlement completed. Allowed for the receiver (the
-// collector, for a contribution) and the trip owner.
+// Confirm marks a pending settlement completed. Allowed for the receiver and the
+// trip owner; a pool contribution only by its receiver, the collector.
 func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, userID uuid.UUID) error {
 	role, _, err := requireViewer(ctx, s.q, tripID, userID)
 	if err != nil {
@@ -296,6 +302,9 @@ func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, u
 		return apperror.Conflict("this settlement is not pending")
 	}
 	isReceiver := st.ToUserID != nil && *st.ToUserID == userID
+	if st.Kind == "contribution" && !isReceiver {
+		return apperror.Forbidden("only the collector can confirm payments into the pool")
+	}
 	if role != RoleOwner && !isReceiver {
 		return apperror.Forbidden("only the recipient or the trip owner can confirm this")
 	}
@@ -324,7 +333,12 @@ func (s *SettlementService) Delete(ctx context.Context, tripID, settlementID, us
 	if st.TripID != tripID {
 		return apperror.NotFound("settlement not found")
 	}
-	if !canModify(role, st.RecordedBy, userID) {
+	if st.Kind == "contribution" {
+		// Pool payments are the collector's to manage, whoever recorded them.
+		if st.ToUserID == nil || *st.ToUserID != userID {
+			return apperror.Forbidden("only the collector can delete payments into the pool")
+		}
+	} else if !canModify(role, st.RecordedBy, userID) {
 		return apperror.Forbidden("you can only delete settlements you recorded")
 	}
 	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {

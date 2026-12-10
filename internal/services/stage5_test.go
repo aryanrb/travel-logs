@@ -219,3 +219,55 @@ func TestPoolPaymentQR(t *testing.T) {
 		t.Fatalf("empty should clear the QR")
 	}
 }
+
+// Pool payments are the collector's to manage: the owner can't record one for
+// someone, mark one paid, confirm it or delete it; members can only say they paid.
+func TestPoolPaymentsCollectorOnly(t *testing.T) {
+	e := newPubEnv(t)
+	ps := NewPoolService()
+	ss := NewSettlementService()
+	owner := e.user("owner")
+	collector := e.user("collector")
+	member := e.user("member")
+	other := e.user("other")
+	trip := e.trip(owner, "Collector only", nil, nil)
+	e.participant(trip, collector, "collaborator", "accepted")
+	e.participant(trip, member, "collaborator", "accepted")
+	e.participant(trip, other, "collaborator", "accepted")
+	if _, err := ps.Set(e.ctx, trip, owner, types.PoolInput{CollectorID: collector, PerPerson: 500000}); err != nil {
+		t.Fatalf("set pool: %v", err)
+	}
+
+	// Owner recording for a member → 403; a member for someone else → 403.
+	_, err := ss.Create(e.ctx, trip, owner, contribInput(member, collector, 1000, "completed", "contribution"))
+	wantStatus(t, err, 403)
+	_, err = ss.Create(e.ctx, trip, other, contribInput(member, collector, 1000, "pending", "contribution"))
+	wantStatus(t, err, 403)
+
+	// The owner paying in their own share stays pending: only the collector counts it.
+	own, err := ss.Create(e.ctx, trip, owner, contribInput(owner, collector, 1000, "completed", "contribution"))
+	if err != nil || own.Status != "pending" {
+		t.Fatalf("owner's own contribution should be pending: %+v %v", own, err)
+	}
+	// The owner can't confirm or delete it; the collector can.
+	wantStatus(t, ss.Confirm(e.ctx, trip, own.ID, owner), 403)
+	wantStatus(t, ss.Delete(e.ctx, trip, own.ID, owner), 403)
+	if err := ss.Confirm(e.ctx, trip, own.ID, collector); err != nil {
+		t.Fatalf("collector confirm: %v", err)
+	}
+
+	// The collector records a member's cash payment, counted straight away.
+	cash, err := ss.Create(e.ctx, trip, collector, contribInput(member, collector, 2000, "completed", "contribution"))
+	if err != nil || cash.Status != "completed" {
+		t.Fatalf("collector record: %+v %v", cash, err)
+	}
+	// A member's own "I've paid" can only be deleted by the collector.
+	mine, err := ss.Create(e.ctx, trip, member, contribInput(member, collector, 3000, "pending", "contribution"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, ss.Delete(e.ctx, trip, mine.ID, member), 403)
+	if err := ss.Delete(e.ctx, trip, mine.ID, collector); err != nil {
+		t.Fatalf("collector delete: %v", err)
+	}
+}

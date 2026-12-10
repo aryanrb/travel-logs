@@ -36,6 +36,7 @@ type Querier interface {
 	DeleteExpense(ctx context.Context, id uuid.UUID) error
 	DeleteFollowsBothWays(ctx context.Context, arg DeleteFollowsBothWaysParams) error
 	DeleteFriendshipPair(ctx context.Context, arg DeleteFriendshipPairParams) error
+	DeleteParticipant(ctx context.Context, id uuid.UUID) error
 	DeletePhoto(ctx context.Context, id uuid.UUID) error
 	DeletePool(ctx context.Context, tripID uuid.UUID) error
 	DeleteRSVP(ctx context.Context, id uuid.UUID) error
@@ -93,6 +94,9 @@ type Querier interface {
 	InsertTransport(ctx context.Context, arg InsertTransportParams) (Transportation, error)
 	InsertTrip(ctx context.Context, arg InsertTripParams) (Trip, error)
 	InsertUser(ctx context.Context, arg InsertUserParams) (User, error)
+	// Invites a registered user, or invites them again after they were removed or
+	// declined. No row comes back when they're already invited or on the trip.
+	InviteUserParticipant(ctx context.Context, arg InviteUserParticipantParams) (TripParticipant, error)
 	IsBlockedEitherWay(ctx context.Context, arg IsBlockedEitherWayParams) (bool, error)
 	IsFollowing(ctx context.Context, arg IsFollowingParams) (bool, error)
 	IsLiked(ctx context.Context, arg IsLikedParams) (bool, error)
@@ -115,6 +119,8 @@ type Querier interface {
 	ListExpenses(ctx context.Context, tripID uuid.UUID) ([]Expense, error)
 	ListExternalPayers(ctx context.Context, tripID uuid.UUID) ([]ExternalPayer, error)
 	ListIncomingRequests(ctx context.Context, userID uuid.UUID) ([]ListIncomingRequestsRow, error)
+	// Pending invitations addressed to this user, by account or by their email.
+	ListMyInvites(ctx context.Context, arg ListMyInvitesParams) ([]ListMyInvitesRow, error)
 	// Newest first, keyset-paged on the optional `before` cursor.
 	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
 	ListOutgoingRequests(ctx context.Context, userID uuid.UUID) ([]ListOutgoingRequestsRow, error)
@@ -159,12 +165,17 @@ type Querier interface {
 	RevokeParticipantByUser(ctx context.Context, arg RevokeParticipantByUserParams) error
 	SaveTrip(ctx context.Context, arg SaveTripParams) error
 	SavedTripIDsFor(ctx context.Context, arg SavedTripIDsForParams) ([]uuid.UUID, error)
+	// People to befriend or invite: a name containing @pattern (a LIKE pattern, with
+	// wildcards in what was typed already escaped), or exactly @email. Never returns
+	// the email itself. Leaves out the searcher and anyone blocked either way.
+	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
 	SetParticipantStatus(ctx context.Context, arg SetParticipantStatusParams) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error
 	TotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	TransportBreakdown(ctx context.Context, tripID uuid.UUID) ([]TransportBreakdownRow, error)
+	UnarchiveTrip(ctx context.Context, id uuid.UUID) error
 	Unblock(ctx context.Context, arg UnblockParams) error
 	Unfollow(ctx context.Context, arg UnfollowParams) error
 	Unlike(ctx context.Context, arg UnlikeParams) error

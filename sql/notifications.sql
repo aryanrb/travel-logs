@@ -1,6 +1,6 @@
 -- name: InsertNotification :one
-INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status)
-VALUES (@user_id, @type, @actor_id, @trip_id, @comment_id, @rsvp_status)
+INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id)
+VALUES (@user_id, @type, @actor_id, @trip_id, @comment_id, @rsvp_status, @subject_id)
 RETURNING *;
 
 -- name: ListNotifications :many

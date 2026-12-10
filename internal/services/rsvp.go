@@ -419,7 +419,8 @@ func (s *RSVPService) Reply(ctx context.Context, token string, userID uuid.UUID,
 	defer tx.Rollback(ctx)
 	qtx := s.q.WithTx(tx)
 
-	if _, err := qtx.UpsertRSVP(ctx, models.UpsertRSVPParams{TripID: trip.ID, UserID: userID, Status: status, Chosen: chosen}); err != nil {
+	reply, err := qtx.UpsertRSVP(ctx, models.UpsertRSVPParams{TripID: trip.ID, UserID: userID, Status: status, Chosen: chosen})
+	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
 	if status == "going" || status == "maybe" {
@@ -447,7 +448,7 @@ func (s *RSVPService) Reply(ctx context.Context, token string, userID uuid.UUID,
 	rs := status
 	notify(ctx, s.q, notifyParams{UserID: trip.OwnerID, Type: "rsvp", ActorID: &userID, TripID: &trip.ID, RSVPStatus: &rs})
 	if status == "requested" {
-		notify(ctx, s.q, notifyParams{UserID: trip.OwnerID, Type: "rsvp_request", ActorID: &userID, TripID: &trip.ID})
+		notify(ctx, s.q, notifyParams{UserID: trip.OwnerID, Type: "rsvp_request", ActorID: &userID, TripID: &trip.ID, SubjectID: &reply.ID})
 	}
 	if promoted != nil {
 		notify(ctx, s.q, notifyParams{UserID: *promoted, Type: "waitlist_promoted", TripID: &trip.ID})

@@ -21,6 +21,7 @@ type notifyParams struct {
 	TripID     *uuid.UUID
 	CommentID  *uuid.UUID
 	RSVPStatus *string
+	SubjectID  *uuid.UUID // what it's about, so it can be acted on in place
 }
 
 // notify records a notification unless it would notify someone about their own
@@ -42,6 +43,7 @@ func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 		TripID:     p.TripID,
 		CommentID:  p.CommentID,
 		RsvpStatus: p.RSVPStatus,
+		SubjectID:  p.SubjectID,
 	}); err != nil {
 		zap.L().Named("notify").Warn("insert notification", zap.Error(err))
 	}
@@ -86,7 +88,7 @@ func (s *NotificationService) List(ctx context.Context, userID uuid.UUID, cursor
 			continue // hide notifications from people now blocked (either way)
 		}
 		item := types.NotificationItem{
-			ID: r.ID, Type: r.Type, CommentID: r.CommentID, RSVPStatus: r.RsvpStatus,
+			ID: r.ID, Type: r.Type, CommentID: r.CommentID, RSVPStatus: r.RsvpStatus, SubjectID: r.SubjectID,
 			CreatedAt: r.CreatedAt, Read: r.Read,
 		}
 		if r.ActorID != nil {

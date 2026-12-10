@@ -41,6 +41,15 @@ func (q *Queries) AcceptInvite(ctx context.Context, arg AcceptInviteParams) (Tri
 	return i, err
 }
 
+const deleteParticipant = `-- name: DeleteParticipant :exec
+DELETE FROM trip_participants WHERE id = $1
+`
+
+func (q *Queries) DeleteParticipant(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteParticipant, id)
+	return err
+}
+
 const getParticipant = `-- name: GetParticipant :one
 SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at FROM trip_participants WHERE id = $1
 `
@@ -146,6 +155,114 @@ func (q *Queries) InsertParticipant(ctx context.Context, arg InsertParticipantPa
 		&i.AcceptedAt,
 	)
 	return i, err
+}
+
+const inviteUserParticipant = `-- name: InviteUserParticipant :one
+INSERT INTO trip_participants (trip_id, user_id, role, status, invite_token)
+VALUES ($1, $2, $3, 'pending', $4)
+ON CONFLICT (trip_id, user_id) WHERE user_id IS NOT NULL
+DO UPDATE SET role = EXCLUDED.role, status = 'pending', invite_token = EXCLUDED.invite_token,
+              accepted_at = NULL, created_at = now()
+WHERE trip_participants.status = 'revoked'
+RETURNING id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at
+`
+
+type InviteUserParticipantParams struct {
+	TripID      uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID      *uuid.UUID `db:"user_id" json:"user_id"`
+	Role        string     `db:"role" json:"role"`
+	InviteToken *string    `db:"invite_token" json:"invite_token"`
+}
+
+// Invites a registered user, or invites them again after they were removed or
+// declined. No row comes back when they're already invited or on the trip.
+func (q *Queries) InviteUserParticipant(ctx context.Context, arg InviteUserParticipantParams) (TripParticipant, error) {
+	row := q.db.QueryRow(ctx, inviteUserParticipant,
+		arg.TripID,
+		arg.UserID,
+		arg.Role,
+		arg.InviteToken,
+	)
+	var i TripParticipant
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.UserID,
+		&i.InvitedEmail,
+		&i.Role,
+		&i.Status,
+		&i.InviteToken,
+		&i.CreatedAt,
+		&i.AcceptedAt,
+	)
+	return i, err
+}
+
+const listMyInvites = `-- name: ListMyInvites :many
+SELECT p.id, p.role, p.invite_token, p.created_at,
+       t.id AS trip_id, t.title AS trip_title, t.cover_image AS trip_cover_image,
+       t.start_date AS trip_start_date, t.end_date AS trip_end_date,
+       o.id AS owner_id, o.name AS owner_name, o.photo_url AS owner_photo_url
+FROM trip_participants p
+JOIN trips t ON t.id = p.trip_id
+JOIN users o ON o.id = t.owner_id
+WHERE p.status = 'pending'
+  AND (p.user_id = $1 OR (p.user_id IS NULL AND p.invited_email = $2::text))
+ORDER BY p.created_at DESC
+`
+
+type ListMyInvitesParams struct {
+	UserID *uuid.UUID `db:"user_id" json:"user_id"`
+	Email  string     `db:"email" json:"email"`
+}
+
+type ListMyInvitesRow struct {
+	ID             uuid.UUID  `db:"id" json:"id"`
+	Role           string     `db:"role" json:"role"`
+	InviteToken    *string    `db:"invite_token" json:"invite_token"`
+	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
+	TripID         uuid.UUID  `db:"trip_id" json:"trip_id"`
+	TripTitle      string     `db:"trip_title" json:"trip_title"`
+	TripCoverImage *string    `db:"trip_cover_image" json:"trip_cover_image"`
+	TripStartDate  *time.Time `db:"trip_start_date" json:"trip_start_date"`
+	TripEndDate    *time.Time `db:"trip_end_date" json:"trip_end_date"`
+	OwnerID        uuid.UUID  `db:"owner_id" json:"owner_id"`
+	OwnerName      string     `db:"owner_name" json:"owner_name"`
+	OwnerPhotoUrl  *string    `db:"owner_photo_url" json:"owner_photo_url"`
+}
+
+// Pending invitations addressed to this user, by account or by their email.
+func (q *Queries) ListMyInvites(ctx context.Context, arg ListMyInvitesParams) ([]ListMyInvitesRow, error) {
+	rows, err := q.db.Query(ctx, listMyInvites, arg.UserID, arg.Email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMyInvitesRow{}
+	for rows.Next() {
+		var i ListMyInvitesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Role,
+			&i.InviteToken,
+			&i.CreatedAt,
+			&i.TripID,
+			&i.TripTitle,
+			&i.TripCoverImage,
+			&i.TripStartDate,
+			&i.TripEndDate,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerPhotoUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listParticipants = `-- name: ListParticipants :many

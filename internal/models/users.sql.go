@@ -112,6 +112,55 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (User, e
 	return i, err
 }
 
+const searchUsers = `-- name: SearchUsers :many
+SELECT u.id, u.name, u.photo_url
+FROM users u
+WHERE u.id <> $1
+  AND (u.name ILIKE '%' || $2::text || '%' OR lower(u.email) = lower($3::text))
+  AND NOT EXISTS (
+      SELECT 1 FROM blocks b
+      WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
+         OR (b.blocker_id = u.id AND b.blocked_id = $1)
+  )
+ORDER BY (lower(u.email) = lower($3::text)) DESC, (u.name ILIKE $2::text || '%') DESC, u.name
+LIMIT 20
+`
+
+type SearchUsersParams struct {
+	UserID  uuid.UUID `db:"user_id" json:"user_id"`
+	Pattern string    `db:"pattern" json:"pattern"`
+	Email   string    `db:"email" json:"email"`
+}
+
+type SearchUsersRow struct {
+	ID       uuid.UUID `db:"id" json:"id"`
+	Name     string    `db:"name" json:"name"`
+	PhotoUrl *string   `db:"photo_url" json:"photo_url"`
+}
+
+// People to befriend or invite: a name containing @pattern (a LIKE pattern, with
+// wildcards in what was typed already escaped), or exactly @email. Never returns
+// the email itself. Leaves out the searcher and anyone blocked either way.
+func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
+	rows, err := q.db.Query(ctx, searchUsers, arg.UserID, arg.Pattern, arg.Email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchUsersRow{}
+	for rows.Next() {
+		var i SearchUsersRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.PhotoUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateUserProfile = `-- name: UpdateUserProfile :exec
 UPDATE users SET
     name = $1,

@@ -39,7 +39,7 @@ the contract for the frontend.
 | POST | `/v1/auth/login` | public | Log in. Body `{email, password}`. Returns `{token, user}`. |
 | POST | `/v1/auth/google` | public | Google sign-in/up. Body `{id_token}` (ID token from the Google Sign-In SDK). Verified against `GOOGLE_CLIENT_ID`; existing email logs in, new email signs up. Returns `{token, user}`. |
 | GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio}`. |
-| PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is full-replace: an omitted field is cleared.) |
+| PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is a partial update: an omitted `photo_url` or `bio` is left as it is.) |
 
 `user` object: `{ id, name, email, photo_url, bio }`.
 
@@ -56,6 +56,7 @@ the contract for the frontend.
 | DELETE | `/v1/trips/:id` | owner | Delete trip and ALL its content (confirm on the frontend). |
 | POST | `/v1/trips/:id/publish` | owner | Body `{is_public, show_costs_public}`. |
 | POST | `/v1/trips/:id/archive` | owner | Soft-archive (sets `archived_at`). |
+| POST | `/v1/trips/:id/unarchive` | owner | Undo archive (clears `archived_at`). |
 | PUT | `/v1/trips/:id/budget` | owner | Replace the whole budget (one tx). Body `{budget_amount?, category_budgets: [{category, amount}]}`. Returns the trip. |
 | GET | `/v1/trips/:id/activity` | viewer+ | Activity feed. Query `?before=<RFC3339>`. Returns `{events: [...]}`, newest first, max 50. |
 | POST | `/v1/trips/:id/destinations` | owner | Add a destination. Body `{name, arrival_date?, sort_order?}`. |
@@ -92,11 +93,13 @@ name lookup).
 
 | Method | Path | Role | Description |
 |---|---|---|---|
-| POST | `/v1/trips/:id/participants` | owner | Invite. Body `{role, user_id?, invited_email?}` — exactly one of user_id/invited_email. `role` ∈ `collaborator`/`viewer`. Returns pending participant with `invite_token`. |
+| POST | `/v1/trips/:id/participants` | owner | Invite. Body `{role, user_id?, invited_email?}` — exactly one of user_id/invited_email. `role` ∈ `collaborator`/`viewer`. Returns pending participant with `invite_token`. The invitee (or the account using that email) gets a `trip_invite` notification. A user who was removed or declined can be invited again; **409** if they're already invited or on the trip. |
 | GET | `/v1/trips/:id/participants` | viewer+ | List participants with name/email/role/status. |
 | PUT | `/v1/trips/:id/participants/:pid/role` | owner | Change role. Body `{role}`. |
 | DELETE | `/v1/trips/:id/participants/:pid` | owner | Revoke access (status → `revoked`; history kept). |
-| POST | `/v1/invites/accept` | user | Accept an invite. Body `{token}`. Invitee must be logged in. |
+| POST | `/v1/invites/accept` | user | Accept an invite. Body `{token}`. Invitee must be logged in. Notifies the owner (`invite_accepted`). |
+| POST | `/v1/invites/decline` | user | Decline a pending invite. Body `{token}`. The invitation is removed (so they can be invited again) and the owner is notified (`invite_declined`). |
+| GET | `/v1/me/invites` | user | Pending invitations addressed to you, by account or by your email, newest first: `{invites: [{id, token, role, created_at, trip: {id,title,cover_image,start_date,end_date}, invited_by: {id,name,photo_url}}]}`. Accept or decline with the `token`. |
 
 Status values: `pending`, `accepted`, `revoked`. Access is granted only once
 `accepted`. An invite addressed to a specific `user_id` can only be accepted by
@@ -148,6 +151,7 @@ message, join_mode, spots, reply_by, closed, counts:{going,maybe}, going_people:
 | GET | `/v1/me/friends` | user | `{friends, incoming, outgoing}` — each `[{id,name,photo_url}]`. |
 | POST / DELETE | `/v1/users/:id/block` | user | Block / unblock. Blocking ends any friendship, request and follows **both ways**. |
 | GET | `/v1/me/blocked` | user | `{users: [{id,name,photo_url}]}`. |
+| GET | `/v1/users/search?q=` | user | People whose name contains `q`, or whose email is exactly `q`: `{users: [{id,name,photo_url}]}`, at most 20. Never returns emails; leaves out you and anyone blocked either way. Fewer than 2 characters returns `[]`. |
 | POST | `/v1/reports` | user | Body `{subject_type: user\|trip\|comment, subject_id, reason, details?}`. `reason` ∈ spam/harassment/inappropriate/misleading/other; `details` required when `other`. Stored in a moderation queue (reporter never revealed). |
 
 `relationship` (null signed-out or viewing yourself): `{following, follows_you,
@@ -181,7 +185,10 @@ about your own comment.
 | POST | `/v1/me/notifications/read` | user | Body `{ids?: [...]}`. Marks those read, or **all** when `ids` is absent/empty. |
 
 Each notification: `{id, type, actor: {id,name,photo_url} | null, trip: {id,title}
-| null, comment_id, rsvp_status, created_at, read}`. Notifications from people you've
+| null, comment_id, rsvp_status, subject_id?, created_at, read}`. `subject_id` is what
+it's about, so it can be acted on in place: the participant (`trip_invite`), the RSVP
+(`rsvp_request`) or the settlement (`settlement_pending`, `settlement_confirmed`,
+`pool_contribution`). Notifications from people you've
 since blocked (either direction) are hidden from the list.
 
 | `type` | Sent to | When |
@@ -196,6 +203,11 @@ since blocked (either direction) are hidden from the list.
 | `follow` | them | a new follower |
 | `like` | trip owner | a like |
 | `pool_contribution` | collector | a member says they've paid in (pending) |
+| `settlement_pending` | receiver (or the owner, for someone without an account) | a repayment waits for them to confirm it |
+| `settlement_confirmed` | the payer | their repayment was confirmed |
+| `trip_invite` | the invitee | they were invited to a trip |
+| `invite_accepted` | trip owner | an invitation was accepted |
+| `invite_declined` | trip owner | an invitation was declined |
 
 Never fired for your own actions, or involving someone blocked either way. The web
 app ignores unknown types, so new ones are safe to add.

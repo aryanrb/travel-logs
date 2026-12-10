@@ -264,13 +264,13 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 	case status != "pending":
 		// counted straight away (recorded by the receiver or owner) — no ping.
 	case kind == "contribution" && collectorID != nil:
-		notify(ctx, s.q, notifyParams{UserID: *collectorID, Type: "pool_contribution", ActorID: &userID, TripID: &tripID})
+		notify(ctx, s.q, notifyParams{UserID: *collectorID, Type: "pool_contribution", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
 	default:
 		recipient := trip.OwnerID
 		if toUser != nil {
 			recipient = *toUser
 		}
-		notify(ctx, s.q, notifyParams{UserID: recipient, Type: "settlement_pending", ActorID: &userID, TripID: &tripID})
+		notify(ctx, s.q, notifyParams{UserID: recipient, Type: "settlement_pending", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
 	}
 	return &st, nil
 }
@@ -299,7 +299,14 @@ func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, u
 	if role != RoleOwner && !isReceiver {
 		return apperror.Forbidden("only the recipient or the trip owner can confirm this")
 	}
-	return apperror.FromDBOrNil(s.q.ConfirmSettlement(ctx, settlementID))
+	if err := s.q.ConfirmSettlement(ctx, settlementID); err != nil {
+		return apperror.FromDB(err)
+	}
+	// The payer learns their money was counted (not when they confirm it themselves).
+	if st.FromUserID != nil {
+		notify(ctx, s.q, notifyParams{UserID: *st.FromUserID, Type: "settlement_confirmed", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
+	}
+	return nil
 }
 
 func (s *SettlementService) Delete(ctx context.Context, tripID, settlementID, userID uuid.UUID) error {

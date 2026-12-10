@@ -45,6 +45,7 @@ func Load(router *echo.Group) {
 	p.DELETE("/comments/:id", cmt.Delete)
 
 	// People graph
+	p.GET("/users/search", ppl.Search) // ?q= name or exact email; registered before /users/:id routes
 	p.POST("/users/:id/follow", ppl.Follow)
 	p.DELETE("/users/:id/follow", ppl.Unfollow)
 	p.POST("/users/:id/friend", ppl.Friend)
@@ -59,6 +60,8 @@ func Load(router *echo.Group) {
 	p.GET("/me", ah.Me)
 	p.PUT("/me", ah.UpdateProfile)
 	p.POST("/invites/accept", ph.Accept)
+	p.POST("/invites/decline", ph.Decline)
+	p.GET("/me/invites", ph.MyInvites)
 	p.GET("/me/saved-trips", pub.ListSaved)
 	p.POST("/public/trips/:id/copy", pub.Copy) // copy-as-template needs the caller
 	p.PUT("/public/trips/:id/save", pub.Save)
@@ -74,6 +77,7 @@ func Load(router *echo.Group) {
 	t.DELETE("/:id", th.Delete)
 	t.POST("/:id/publish", th.SetPublic)
 	t.POST("/:id/archive", th.Archive)
+	t.POST("/:id/unarchive", th.Unarchive)
 	t.PUT("/:id/budget", th.SetBudget)
 	t.GET("/:id/activity", ev.Activity)
 	t.POST("/:id/destinations", th.AddDestination)

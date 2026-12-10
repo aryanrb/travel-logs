@@ -48,6 +48,9 @@ UPDATE trips SET start_lat = @start_lat, start_lng = @start_lng WHERE id = @id;
 -- name: ArchiveTrip :exec
 UPDATE trips SET archived_at = now(), updated_at = now() WHERE id = @id;
 
+-- name: UnarchiveTrip :exec
+UPDATE trips SET archived_at = NULL, updated_at = now() WHERE id = @id;
+
 -- name: DeleteTrip :exec
 DELETE FROM trips WHERE id = @id;
 

@@ -30,3 +30,19 @@ UPDATE users SET
     photo_url = CASE WHEN @set_photo::boolean THEN @photo_url ELSE photo_url END,
     bio = CASE WHEN @set_bio::boolean THEN @bio ELSE bio END
 WHERE id = @id;
+
+-- name: SearchUsers :many
+-- People to befriend or invite: a name containing @pattern (a LIKE pattern, with
+-- wildcards in what was typed already escaped), or exactly @email. Never returns
+-- the email itself. Leaves out the searcher and anyone blocked either way.
+SELECT u.id, u.name, u.photo_url
+FROM users u
+WHERE u.id <> @user_id
+  AND (u.name ILIKE '%' || @pattern::text || '%' OR lower(u.email) = lower(@email::text))
+  AND NOT EXISTS (
+      SELECT 1 FROM blocks b
+      WHERE (b.blocker_id = @user_id AND b.blocked_id = u.id)
+         OR (b.blocker_id = u.id AND b.blocked_id = @user_id)
+  )
+ORDER BY (lower(u.email) = lower(@email::text)) DESC, (u.name ILIKE @pattern::text || '%') DESC, u.name
+LIMIT 20;

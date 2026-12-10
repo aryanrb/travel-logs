@@ -605,6 +605,37 @@ type BlockedResponse struct {
 	Users []PersonBrief `json:"users"`
 }
 
+type SearchUsersResponse struct {
+	Users []PersonBrief `json:"users"`
+}
+
+// MyInvite is a pending invitation addressed to the caller. The token is theirs
+// to accept or decline with.
+type MyInvite struct {
+	ID        uuid.UUID    `json:"id"`
+	Token     string       `json:"token"`
+	Role      string       `json:"role"`
+	CreatedAt time.Time    `json:"created_at"`
+	Trip      MyInviteTrip `json:"trip"`
+	InvitedBy PersonBrief  `json:"invited_by"`
+}
+
+type MyInviteTrip struct {
+	ID         uuid.UUID `json:"id"`
+	Title      string    `json:"title"`
+	CoverImage *string   `json:"cover_image"`
+	StartDate  *Date     `json:"start_date"`
+	EndDate    *Date     `json:"end_date"`
+}
+
+type MyInvitesResponse struct {
+	Invites []MyInvite `json:"invites"`
+}
+
+type DeclineInviteInput struct {
+	Token string `json:"token"`
+}
+
 type ReportInput struct {
 	SubjectType string    `json:"subject_type"` // user | trip | comment
 	SubjectID   uuid.UUID `json:"subject_id"`
@@ -632,8 +663,11 @@ type NotificationItem struct {
 	Trip       *NotificationTrip  `json:"trip"`
 	CommentID  *uuid.UUID         `json:"comment_id"`
 	RSVPStatus *string            `json:"rsvp_status"`
-	CreatedAt  time.Time          `json:"created_at"`
-	Read       bool               `json:"read"`
+	// What it's about, to act on it in place: the settlement (settlement_pending,
+	// settlement_confirmed), the RSVP (rsvp_request) or the invitation (trip_invite).
+	SubjectID *uuid.UUID `json:"subject_id,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	Read      bool       `json:"read"`
 }
 
 type NotificationsResponse struct {

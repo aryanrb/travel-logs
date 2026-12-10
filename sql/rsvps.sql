@@ -5,11 +5,13 @@ SELECT * FROM rsvps WHERE id = @id;
 SELECT * FROM rsvps WHERE trip_id = @trip_id AND user_id = @user_id;
 
 -- name: UpsertRSVP :one
-INSERT INTO rsvps (trip_id, user_id, status, chosen, replied_at)
-VALUES (@trip_id, @user_id, @status, @chosen, now())
+-- invited_by is kept once set: whoever first brought someone keeps the credit.
+INSERT INTO rsvps (trip_id, user_id, status, chosen, invited_by, replied_at)
+VALUES (@trip_id, @user_id, @status, @chosen, sqlc.narg(invited_by), now())
 ON CONFLICT (trip_id, user_id) DO UPDATE SET
     status = EXCLUDED.status,
     chosen = EXCLUDED.chosen,
+    invited_by = COALESCE(rsvps.invited_by, EXCLUDED.invited_by),
     replied_at = now()
 RETURNING *;
 
@@ -20,9 +22,10 @@ UPDATE rsvps SET status = @status, replied_at = now() WHERE id = @id;
 DELETE FROM rsvps WHERE id = @id;
 
 -- name: ListRSVPs :many
-SELECT r.id, r.user_id, u.name, u.photo_url, r.status, r.replied_at
+SELECT r.id, r.user_id, u.name, u.photo_url, r.status, r.replied_at, ib.name AS invited_by_name
 FROM rsvps r
 JOIN users u ON u.id = r.user_id
+LEFT JOIN users ib ON ib.id = r.invited_by
 WHERE r.trip_id = @trip_id
 ORDER BY r.replied_at;
 

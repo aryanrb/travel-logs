@@ -118,15 +118,15 @@ it and reply **Going / Maybe / Can't go**.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/v1/trips/:id/invite-link` | owner | `{token, active, join_mode, spots, reply_by, role, message}`. **404** when the trip has no link yet. |
+| GET | `/v1/trips/:id/invite-link` | owner, collaborator | `{token, active, join_mode, spots, reply_by, role, message}`. **404** when the trip has no link yet. |
 | PUT | `/v1/trips/:id/invite-link` | owner | Create or update. Body `{active, join_mode, spots\|null, reply_by\|null, role, message}`. Returns the link. |
 | POST | `/v1/trips/:id/invite-link/reset` | owner | Rotate the token (old one stops working; replies kept). Returns the link. |
 | GET | `/v1/trips/:id/rsvps` | owner | `{rsvps: [{id, user_id, name, photo_url, status, replied_at}]}`. |
 | POST | `/v1/trips/:id/rsvps/:rsvpId/approve` | owner | Approve a `requested` reply → going (or waitlist if full) / maybe per what they chose. |
 | DELETE | `/v1/trips/:id/rsvps/:rsvpId` | owner | Remove a reply; for a Going person also revokes access and promotes the waitlist. |
 | PUT | `/v1/trips/:id/owner-going` | owner | Body `{going: bool}`. Whether the owner is going or only organising (trip field `owner_going`, default `true`). Stepping out promotes the waitlist. |
-| GET | `/v1/join/:token` | public (optional auth) | Invitee view (see below). **404** when the token is unknown/turned off/reset. |
-| PUT | `/v1/join/:token/rsvp` | user | Reply. Body `{status: going\|maybe\|declined}`. Returns `{status, trip_id}` — `status` is what actually happened (may be `waitlist` or `requested`). |
+| GET | `/v1/join/:token?from=:userId` | public (optional auth) | Invitee view (see below). `from` is who shared the link. **404** when the token is unknown/turned off/reset. |
+| PUT | `/v1/join/:token/rsvp` | user | Reply. Body `{status: going\|maybe\|declined, from?: userId}` (`from`: who shared the link; a collaborator is remembered as having invited them). Returns `{status, trip_id}` — `status` is what actually happened (may be `waitlist` or `requested`). |
 
 - **Going** → accepted participant with the link's `role` (counts against `spots`).
 - **Maybe** → accepted viewer (read access, no spot, not in expense splits).
@@ -136,12 +136,13 @@ it and reply **Going / Maybe / Can't go**.
 - Past `reply_by` → link closed to replies (403); `active:false` → link `404`s.
 - Blocked people (either direction) can't reply.
 
-`GET /join/:token` returns: `{trip:{id,title,cover_image,start_date,end_date,
+`GET /join/:token` returns: `{trip:{id,title,cover_image,description,start_date,end_date,
 start_location,trip_type,currency}, destinations:[name], organiser:{name,photo_url},
 message, join_mode, spots, reply_by, closed, counts:{going,maybe}, going_people:
 [{name,photo_url}] (≤8), planned_cost_per_person?, my_rsvp?}`. `planned_cost_per_person`
 = the pool's per_person, else budget ÷ max(1, going); omitted when neither exists.
-`my_rsvp` only when signed in and replied.
+`my_rsvp` only when signed in and replied. `invited_by:{name,photo_url}` only when
+`from` is a collaborator on the trip (the owner is already `organiser`; anyone else is ignored).
 
 ---
 

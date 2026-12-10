@@ -216,6 +216,7 @@ type Querier interface {
 	// insert (keeps the current token on update; use ResetInviteLinkToken to rotate).
 	UpsertInviteLink(ctx context.Context, arg UpsertInviteLinkParams) (InviteLink, error)
 	UpsertPool(ctx context.Context, arg UpsertPoolParams) (TripPool, error)
+	// invited_by is kept once set: whoever first brought someone keeps the credit.
 	UpsertRSVP(ctx context.Context, arg UpsertRSVPParams) (Rsvp, error)
 	// RSVP Going/Maybe grants accepted access with the given role, creating or
 	// reactivating the (trip, user) participant row.

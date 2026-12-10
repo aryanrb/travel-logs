@@ -513,6 +513,8 @@ type RSVPItem struct {
 	PhotoURL  *string   `json:"photo_url"`
 	Status    string    `json:"status"`
 	RepliedAt time.Time `json:"replied_at"`
+	// The collaborator whose link they replied through.
+	InvitedByName *string `json:"invited_by_name,omitempty"`
 }
 
 type RSVPListResponse struct {
@@ -525,6 +527,7 @@ type JoinTripInfo struct {
 	ID            uuid.UUID `json:"id"`
 	Title         string    `json:"title"`
 	CoverImage    *string   `json:"cover_image"`
+	Description   *string   `json:"description"`
 	StartDate     *Date     `json:"start_date"`
 	EndDate       *Date     `json:"end_date"`
 	StartLocation *string   `json:"start_location"`
@@ -555,10 +558,13 @@ type JoinResponse struct {
 	GoingPeople          []JoinPerson `json:"going_people"`
 	PlannedCostPerPerson *int64       `json:"planned_cost_per_person,omitempty"`
 	MyRSVP               *string      `json:"my_rsvp,omitempty"`
+	// The collaborator who shared the link, when it came with a valid `from`.
+	InvitedBy *JoinPerson `json:"invited_by,omitempty"`
 }
 
 type RSVPReplyInput struct {
-	Status string `json:"status"` // going | maybe | declined
+	Status string     `json:"status"` // going | maybe | declined
+	From   *uuid.UUID `json:"from"`   // who shared the link, when it came from someone
 }
 
 type RSVPReplyResponse struct {

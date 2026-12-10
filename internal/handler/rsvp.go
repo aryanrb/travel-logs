@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"go.uber.org/zap"
 
@@ -128,7 +129,12 @@ func (h *RSVPHandler) DeleteRSVP(c echo.Context) error {
 
 // Join is auth-optional: the visitor's my_rsvp is included when a token is sent.
 func (h *RSVPHandler) Join(c echo.Context) error {
-	res, err := h.svc.JoinInfo(c.Request().Context(), c.Param("token"), auth.OptionalUserID(c))
+	// `from`: who shared the link. A malformed one is ignored rather than refused.
+	var from *uuid.UUID
+	if id, err := uuid.Parse(c.QueryParam("from")); err == nil {
+		from = &id
+	}
+	res, err := h.svc.JoinInfo(c.Request().Context(), c.Param("token"), auth.OptionalUserID(c), from)
 	if err != nil {
 		return err
 	}
@@ -140,7 +146,7 @@ func (h *RSVPHandler) Reply(c echo.Context) error {
 	if err := bind(c, &in); err != nil {
 		return err
 	}
-	res, err := h.svc.Reply(c.Request().Context(), c.Param("token"), auth.UserID(c), in.Status)
+	res, err := h.svc.Reply(c.Request().Context(), c.Param("token"), auth.UserID(c), in.Status, in.From)
 	if err != nil {
 		return err
 	}

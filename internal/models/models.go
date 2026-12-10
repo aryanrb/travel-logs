@@ -131,13 +131,14 @@ type Report struct {
 }
 
 type Rsvp struct {
-	ID        uuid.UUID `db:"id" json:"id"`
-	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
-	UserID    uuid.UUID `db:"user_id" json:"user_id"`
-	Status    string    `db:"status" json:"status"`
-	Chosen    string    `db:"chosen" json:"chosen"`
-	CreatedAt time.Time `db:"created_at" json:"created_at"`
-	RepliedAt time.Time `db:"replied_at" json:"replied_at"`
+	ID        uuid.UUID  `db:"id" json:"id"`
+	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID    uuid.UUID  `db:"user_id" json:"user_id"`
+	Status    string     `db:"status" json:"status"`
+	Chosen    string     `db:"chosen" json:"chosen"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+	RepliedAt time.Time  `db:"replied_at" json:"replied_at"`
+	InvitedBy *uuid.UUID `db:"invited_by" json:"invited_by"`
 }
 
 type SavedTrip struct {

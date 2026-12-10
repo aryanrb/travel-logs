@@ -77,8 +77,9 @@ func firstName(name string) string {
 
 // ─── Organiser endpoints (owner only) ────────────────────────────────────────
 
+// GetLink is for the owner and collaborators, who share it; only the owner changes it.
 func (s *RSVPService) GetLink(ctx context.Context, tripID, userID uuid.UUID) (*types.InviteLinkResponse, error) {
-	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
+	if _, _, err := requireContributor(ctx, s.q, tripID, userID); err != nil {
 		return nil, err
 	}
 	link, err := s.q.GetInviteLinkByTrip(ctx, tripID)
@@ -149,7 +150,7 @@ func (s *RSVPService) ListRSVPs(ctx context.Context, tripID, userID uuid.UUID) (
 		if r.Status == "requested" && role != RoleOwner {
 			continue
 		}
-		items = append(items, types.RSVPItem{ID: r.ID, UserID: r.UserID, Name: r.Name, PhotoURL: r.PhotoUrl, Status: r.Status, RepliedAt: r.RepliedAt})
+		items = append(items, types.RSVPItem{ID: r.ID, UserID: r.UserID, Name: r.Name, PhotoURL: r.PhotoUrl, Status: r.Status, RepliedAt: r.RepliedAt, InvitedByName: r.InvitedByName})
 	}
 	return &types.RSVPListResponse{RSVPs: items}, nil
 }
@@ -318,7 +319,11 @@ func (s *RSVPService) inviteLinkOrNil(ctx context.Context, tripID uuid.UUID) (mo
 
 // ─── Invitee endpoints (/join/:token) ────────────────────────────────────────
 
-func (s *RSVPService) JoinInfo(ctx context.Context, token string, viewerID *uuid.UUID) (*types.JoinResponse, error) {
+// JoinInfo is what an invitee sees. fromID is who shared the link (the `from` query
+// parameter); it's named as invited_by only when they're a collaborator on the trip.
+// The owner is already the organiser, and anyone else is ignored so a link can't
+// claim a stranger invited you.
+func (s *RSVPService) JoinInfo(ctx context.Context, token string, viewerID, fromID *uuid.UUID) (*types.JoinResponse, error) {
 	link, err := s.q.GetInviteLinkByToken(ctx, token)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -371,9 +376,16 @@ func (s *RSVPService) JoinInfo(ctx context.Context, token string, viewerID *uuid
 		}
 	}
 
+	var invitedBy *types.JoinPerson
+	if sharer := s.sharer(ctx, trip, fromID); sharer != nil {
+		if u, err := s.q.GetUserByID(ctx, *sharer); err == nil {
+			invitedBy = &types.JoinPerson{Name: u.Name, PhotoURL: u.PhotoUrl}
+		}
+	}
+
 	return &types.JoinResponse{
 		Trip: types.JoinTripInfo{
-			ID: trip.ID, Title: trip.Title, CoverImage: trip.CoverImage,
+			ID: trip.ID, Title: trip.Title, CoverImage: trip.CoverImage, Description: trip.Description,
 			StartDate: types.DateFromPtr(trip.StartDate), EndDate: types.DateFromPtr(trip.EndDate),
 			StartLocation: trip.StartLocation, TripType: trip.TripType, Currency: trip.Currency,
 		},
@@ -388,12 +400,26 @@ func (s *RSVPService) JoinInfo(ctx context.Context, token string, viewerID *uuid
 		GoingPeople:          going,
 		PlannedCostPerPerson: plannedCostPerPerson(ctx, s.q, trip, int(counts.Going)),
 		MyRSVP:               myRSVP,
+		InvitedBy:            invitedBy,
 	}, nil
 }
 
+// sharer is fromID when they may be credited with sharing the trip's invite link:
+// a collaborator on it. The owner is already the organiser; anyone else is ignored.
+func (s *RSVPService) sharer(ctx context.Context, trip models.Trip, fromID *uuid.UUID) *uuid.UUID {
+	if fromID == nil || *fromID == trip.OwnerID {
+		return nil
+	}
+	if role, _, err := tripRole(ctx, s.q, trip.ID, *fromID); err != nil || role != RoleCollaborator {
+		return nil
+	}
+	return fromID
+}
+
 // Reply records (or changes) the signed-in user's reply. The returned status is
-// what actually happened — which may be waitlist or requested.
-func (s *RSVPService) Reply(ctx context.Context, token string, userID uuid.UUID, chosen string) (*types.RSVPReplyResponse, error) {
+// what actually happened — which may be waitlist or requested. fromID is who
+// shared the link; a collaborator is remembered as having invited them.
+func (s *RSVPService) Reply(ctx context.Context, token string, userID uuid.UUID, chosen string, fromID *uuid.UUID) (*types.RSVPReplyResponse, error) {
 	if chosen != "going" && chosen != "maybe" && chosen != "declined" {
 		return nil, apperror.UnprocessableEntity("status must be 'going', 'maybe' or 'declined'")
 	}
@@ -465,7 +491,11 @@ func (s *RSVPService) Reply(ctx context.Context, token string, userID uuid.UUID,
 	defer tx.Rollback(ctx)
 	qtx := s.q.WithTx(tx)
 
-	reply, err := qtx.UpsertRSVP(ctx, models.UpsertRSVPParams{TripID: trip.ID, UserID: userID, Status: status, Chosen: chosen})
+	invitedBy := s.sharer(ctx, trip, fromID)
+	if invitedBy != nil && *invitedBy == userID {
+		invitedBy = nil
+	}
+	reply, err := qtx.UpsertRSVP(ctx, models.UpsertRSVPParams{TripID: trip.ID, UserID: userID, Status: status, Chosen: chosen, InvitedBy: invitedBy})
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}

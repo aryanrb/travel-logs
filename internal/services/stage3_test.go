@@ -294,3 +294,38 @@ func TestOwnerGoing(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Everyone on the trip sees who's going; requests awaiting approval are the owner's
+// alone, and people outside the trip see nothing.
+func TestRSVPListVisibleToMembers(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewRSVPService()
+	owner := e.user("owner")
+	a := e.user("a")
+	c := e.user("c")
+	outsider := e.user("outsider")
+	trip := e.trip(owner, "Members", nil, nil)
+	token := e.link(owner, trip, types.InviteLinkInput{Active: true, JoinMode: "anyone", Role: "viewer"})
+	if r, _ := svc.Reply(e.ctx, token, a, "going"); r.Status != "going" {
+		t.Fatalf("a should be going, got %q", r.Status)
+	}
+	token = e.link(owner, trip, types.InviteLinkInput{Active: true, JoinMode: "approval", Role: "viewer"})
+	if r, _ := svc.Reply(e.ctx, token, c, "going"); r.Status != "requested" {
+		t.Fatalf("c should be requested, got %q", r.Status)
+	}
+
+	mine, err := svc.ListRSVPs(e.ctx, trip, a)
+	if err != nil {
+		t.Fatalf("member list: %v", err)
+	}
+	if len(mine.RSVPs) != 1 || mine.RSVPs[0].UserID != a {
+		t.Fatalf("member should see only a's reply, not the request: %+v", mine.RSVPs)
+	}
+	all, _ := svc.ListRSVPs(e.ctx, trip, owner)
+	if len(all.RSVPs) != 2 {
+		t.Fatalf("owner should see both replies: %+v", all.RSVPs)
+	}
+	if _, err := svc.ListRSVPs(e.ctx, trip, outsider); err == nil {
+		t.Fatalf("outsider must not list replies")
+	}
+}

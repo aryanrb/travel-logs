@@ -135,16 +135,21 @@ func (s *RSVPService) ResetLink(ctx context.Context, tripID, userID uuid.UUID) (
 }
 
 func (s *RSVPService) ListRSVPs(ctx context.Context, tripID, userID uuid.UUID) (*types.RSVPListResponse, error) {
-	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
+	// Everyone on the trip sees who's going; requests awaiting approval are the owner's to see.
+	role, _, err := requireViewer(ctx, s.q, tripID, userID)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := s.q.ListRSVPs(ctx, tripID)
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	items := make([]types.RSVPItem, len(rows))
-	for i, r := range rows {
-		items[i] = types.RSVPItem{ID: r.ID, UserID: r.UserID, Name: r.Name, PhotoURL: r.PhotoUrl, Status: r.Status, RepliedAt: r.RepliedAt}
+	items := make([]types.RSVPItem, 0, len(rows))
+	for _, r := range rows {
+		if r.Status == "requested" && role != RoleOwner {
+			continue
+		}
+		items = append(items, types.RSVPItem{ID: r.ID, UserID: r.UserID, Name: r.Name, PhotoURL: r.PhotoUrl, Status: r.Status, RepliedAt: r.RepliedAt})
 	}
 	return &types.RSVPListResponse{RSVPs: items}, nil
 }

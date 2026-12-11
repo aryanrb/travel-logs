@@ -440,10 +440,14 @@ func (s *RSVPService) Reply(ctx context.Context, token string, userID uuid.UUID,
 	if blocked, _ := isBlockedBetween(ctx, s.q, userID, trip.OwnerID); blocked {
 		return nil, apperror.NotFound("invite link not found")
 	}
+	// The owner organises the trip; a reply would add them again as a participant.
+	if userID == trip.OwnerID {
+		return nil, apperror.Conflict("You're organising this trip.")
+	}
 	if pastDate(link.ReplyBy) {
 		return nil, apperror.Forbidden("This invite link is closed.")
 	}
-	if link.JoinMode == "friends" && userID != trip.OwnerID {
+	if link.JoinMode == "friends" {
 		fr, _ := areFriends(ctx, s.q, userID, trip.OwnerID)
 		if !fr {
 			owner, _ := s.q.GetUserByID(ctx, trip.OwnerID)

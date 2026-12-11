@@ -60,6 +60,11 @@ func (s *ParticipantService) Invite(ctx context.Context, tripID, userID uuid.UUI
 	if byUser && *in.UserID == trip.OwnerID {
 		return nil, apperror.BadRequest("the owner already has access")
 	}
+	if byEmail {
+		if owner, err := s.q.GetUserByID(ctx, trip.OwnerID); err == nil && strings.EqualFold(owner.Email, strings.TrimSpace(*in.InvitedEmail)) {
+			return nil, apperror.BadRequest("the owner already has access")
+		}
+	}
 
 	token := uuid.NewString()
 	var created models.TripParticipant
@@ -205,6 +210,12 @@ func (s *ParticipantService) Accept(ctx context.Context, userID uuid.UUID, token
 	}
 	if existing.UserID != nil && *existing.UserID != userID {
 		return nil, apperror.Forbidden("this invitation was addressed to a different user")
+	}
+	// The owner already runs the trip; accepting would list it twice, once as shared.
+	if trip, err := s.q.GetTrip(ctx, existing.TripID); err != nil {
+		return nil, apperror.FromDB(err)
+	} else if trip.OwnerID == userID {
+		return nil, apperror.Conflict("you're the organiser of this trip")
 	}
 	uid := userID
 	var accepted models.TripParticipant

@@ -258,7 +258,7 @@ const listSharedTrips = `-- name: ListSharedTrips :many
 SELECT trips.id, trips.owner_id, trips.title, trips.cover_image, trips.description, trips.start_date, trips.end_date, trips.start_location, trips.trip_type, trips.currency, trips.is_public, trips.archived_at, trips.created_at, trips.updated_at, trips.show_costs_public, trips.budget_amount, trips.start_lat, trips.start_lng, trips.owner_going, p.role
 FROM trips
 JOIN trip_participants p ON p.trip_id = trips.id
-WHERE p.user_id = $1 AND p.status = 'accepted'
+WHERE p.user_id = $1 AND p.status = 'accepted' AND trips.owner_id <> $1
 ORDER BY trips.created_at DESC
 `
 

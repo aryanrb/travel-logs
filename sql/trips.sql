@@ -20,7 +20,7 @@ ORDER BY created_at DESC;
 SELECT sqlc.embed(trips), p.role
 FROM trips
 JOIN trip_participants p ON p.trip_id = trips.id
-WHERE p.user_id = @user_id AND p.status = 'accepted'
+WHERE p.user_id = @user_id AND p.status = 'accepted' AND trips.owner_id <> @user_id
 ORDER BY trips.created_at DESC;
 
 -- name: UpdateTrip :exec

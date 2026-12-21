@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	AcceptFriendRequest(ctx context.Context, arg AcceptFriendRequestParams) error
 	AcceptInvite(ctx context.Context, arg AcceptInviteParams) (TripParticipant, error)
+	ActionReportsForSubject(ctx context.Context, arg ActionReportsForSubjectParams) error
 	ArchiveTrip(ctx context.Context, id uuid.UUID) error
 	// ─── Blocks ───────────────────────────────────────────────────────────────────
 	Block(ctx context.Context, arg BlockParams) error
@@ -74,11 +75,13 @@ type Querier interface {
 	GetPublicTrip(ctx context.Context, id uuid.UUID) (GetPublicTripRow, error)
 	GetRSVP(ctx context.Context, id uuid.UUID) (Rsvp, error)
 	GetRSVPByTripUser(ctx context.Context, arg GetRSVPByTripUserParams) (Rsvp, error)
+	GetReport(ctx context.Context, id uuid.UUID) (Report, error)
 	GetSettlement(ctx context.Context, id uuid.UUID) (Settlement, error)
 	GetTransport(ctx context.Context, id uuid.UUID) (Transportation, error)
 	GetTrip(ctx context.Context, id uuid.UUID) (Trip, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	GetUserStatus(ctx context.Context, id uuid.UUID) (GetUserStatusRow, error)
 	GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetUsersByIDsRow, error)
 	// The owner first when they're going, then everyone else in reply order.
 	GoingPeople(ctx context.Context, arg GoingPeopleParams) ([]GoingPeopleRow, error)
@@ -158,6 +161,7 @@ type Querier interface {
 	// keyset page here if the public corpus ever gets large.
 	ListPublicTripsForExplore(ctx context.Context, arg ListPublicTripsForExploreParams) ([]ListPublicTripsForExploreRow, error)
 	ListRSVPs(ctx context.Context, tripID uuid.UUID) ([]ListRSVPsRow, error)
+	ListReports(ctx context.Context, arg ListReportsParams) ([]Report, error)
 	// Same row shape as ListPublicTrips, newest-saved first, public trips only.
 	ListSavedTrips(ctx context.Context, userID uuid.UUID) ([]ListSavedTripsRow, error)
 	ListSettlements(ctx context.Context, tripID uuid.UUID) ([]Settlement, error)
@@ -198,8 +202,10 @@ type Querier interface {
 	SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error
 	SetPoolReminded(ctx context.Context, tripID uuid.UUID) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
+	SetReportStatus(ctx context.Context, arg SetReportStatusParams) (int64, error)
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error
+	SetUserSuspended(ctx context.Context, arg SetUserSuspendedParams) error
 	// The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
 	SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error
 	TotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
@@ -208,6 +214,7 @@ type Querier interface {
 	Unblock(ctx context.Context, arg UnblockParams) error
 	Unfollow(ctx context.Context, arg UnfollowParams) error
 	Unlike(ctx context.Context, arg UnlikeParams) error
+	UnpublishTrip(ctx context.Context, id uuid.UUID) error
 	UnsaveTrip(ctx context.Context, arg UnsaveTripParams) error
 	UpdateComment(ctx context.Context, arg UpdateCommentParams) (Comment, error)
 	UpdateDestinationCoords(ctx context.Context, arg UpdateDestinationCoordsParams) error

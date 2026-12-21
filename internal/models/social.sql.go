@@ -250,7 +250,7 @@ const insertReport = `-- name: InsertReport :one
 
 INSERT INTO reports (reporter_id, subject_type, subject_id, reason, details)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, reporter_id, subject_type, subject_id, reason, details, status, created_at
+RETURNING id, reporter_id, subject_type, subject_id, reason, details, status, created_at, handled_by, handled_at
 `
 
 type InsertReportParams struct {
@@ -280,6 +280,8 @@ func (q *Queries) InsertReport(ctx context.Context, arg InsertReportParams) (Rep
 		&i.Details,
 		&i.Status,
 		&i.CreatedAt,
+		&i.HandledBy,
+		&i.HandledAt,
 	)
 	return i, err
 }

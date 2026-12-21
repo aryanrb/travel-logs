@@ -120,14 +120,16 @@ type Photo struct {
 }
 
 type Report struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	ReporterID  uuid.UUID `db:"reporter_id" json:"reporter_id"`
-	SubjectType string    `db:"subject_type" json:"subject_type"`
-	SubjectID   uuid.UUID `db:"subject_id" json:"subject_id"`
-	Reason      string    `db:"reason" json:"reason"`
-	Details     *string   `db:"details" json:"details"`
-	Status      string    `db:"status" json:"status"`
-	CreatedAt   time.Time `db:"created_at" json:"created_at"`
+	ID          uuid.UUID  `db:"id" json:"id"`
+	ReporterID  uuid.UUID  `db:"reporter_id" json:"reporter_id"`
+	SubjectType string     `db:"subject_type" json:"subject_type"`
+	SubjectID   uuid.UUID  `db:"subject_id" json:"subject_id"`
+	Reason      string     `db:"reason" json:"reason"`
+	Details     *string    `db:"details" json:"details"`
+	Status      string     `db:"status" json:"status"`
+	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
+	HandledBy   *uuid.UUID `db:"handled_by" json:"handled_by"`
+	HandledAt   *time.Time `db:"handled_at" json:"handled_at"`
 }
 
 type Rsvp struct {
@@ -299,11 +301,13 @@ type TripPool struct {
 }
 
 type User struct {
-	ID           uuid.UUID `db:"id" json:"id"`
-	Email        string    `db:"email" json:"email"`
-	PasswordHash string    `db:"password_hash" json:"password_hash"`
-	Name         string    `db:"name" json:"name"`
-	PhotoUrl     *string   `db:"photo_url" json:"photo_url"`
-	CreatedAt    time.Time `db:"created_at" json:"created_at"`
-	Bio          *string   `db:"bio" json:"bio"`
+	ID           uuid.UUID  `db:"id" json:"id"`
+	Email        string     `db:"email" json:"email"`
+	PasswordHash string     `db:"password_hash" json:"password_hash"`
+	Name         string     `db:"name" json:"name"`
+	PhotoUrl     *string    `db:"photo_url" json:"photo_url"`
+	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
+	Bio          *string    `db:"bio" json:"bio"`
+	IsModerator  bool       `db:"is_moderator" json:"is_moderator"`
+	SuspendedAt  *time.Time `db:"suspended_at" json:"suspended_at"`
 }

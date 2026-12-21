@@ -9,20 +9,20 @@ import (
 	"travel-service/internal/utils/apperror"
 )
 
-// StatusFunc reports whether a user is a moderator and whether they are suspended.
+// StatusFunc reports whether a user is a moderator and their account status.
 // It is injected so this package keeps no database dependency.
-type StatusFunc = func(ctx context.Context, userID uuid.UUID) (isModerator bool, suspended bool, err error)
+type StatusFunc = func(ctx context.Context, userID uuid.UUID) (isModerator bool, status string, err error)
 
 // RequireActiveUser refuses requests from suspended users, or from users that no
 // longer exist. Mount it after Middleware.
 func RequireActiveUser(status StatusFunc) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			_, suspended, err := status(c.Request().Context(), UserID(c))
+			_, st, err := status(c.Request().Context(), UserID(c))
 			if err != nil {
 				return err
 			}
-			if suspended {
+			if st == "suspended" {
 				return apperror.Unauthorized("This account has been suspended.")
 			}
 			return next(c)

@@ -31,17 +31,17 @@ func NewUserService() *UserService {
 
 var errSuspended = apperror.Forbidden("This account has been suspended.")
 
-// Status reports whether a user is a moderator and whether they are suspended.
+// Status reports whether a user is a moderator and their account status.
 // A missing user is treated as an invalid token subject.
-func (s *UserService) Status(ctx context.Context, userID uuid.UUID) (isModerator bool, suspended bool, err error) {
+func (s *UserService) Status(ctx context.Context, userID uuid.UUID) (isModerator bool, status string, err error) {
 	st, err := s.q.GetUserStatus(ctx, userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return false, false, apperror.Unauthorized("invalid token subject")
+			return false, "", apperror.Unauthorized("invalid token subject")
 		}
-		return false, false, apperror.FromDB(err)
+		return false, "", apperror.FromDB(err)
 	}
-	return st.IsModerator, st.SuspendedAt != nil, nil
+	return st.IsModerator, st.AccountStatus, nil
 }
 
 func publicUser(u models.User) types.PublicUser {
@@ -117,7 +117,7 @@ func (s *UserService) Login(ctx context.Context, in types.LoginInput) (*types.Au
 	if !auth.CheckPassword(u.PasswordHash, in.Password) {
 		return nil, apperror.Unauthorized("invalid email or password")
 	}
-	if u.SuspendedAt != nil {
+	if u.AccountStatus == "suspended" {
 		return nil, errSuspended
 	}
 	return s.authResponse(u)
@@ -146,7 +146,7 @@ func (s *UserService) LoginWithGoogle(ctx context.Context, in types.GoogleLoginI
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	if u.SuspendedAt != nil {
+	if u.AccountStatus == "suspended" {
 		return nil, errSuspended
 	}
 	return s.authResponse(u)

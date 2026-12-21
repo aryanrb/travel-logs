@@ -28,7 +28,7 @@ func NewModerationService() *ModerationService {
 }
 
 func modPerson(u models.User) types.ModPerson {
-	return types.ModPerson{ID: u.ID, Name: u.Name, Email: u.Email, Suspended: u.SuspendedAt != nil, IsModerator: u.IsModerator}
+	return types.ModPerson{ID: u.ID, Name: u.Name, Email: u.Email, Status: u.AccountStatus, IsModerator: u.IsModerator}
 }
 
 // person loads a user; a missing user yields nil.

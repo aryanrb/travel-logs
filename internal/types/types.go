@@ -805,7 +805,7 @@ type ModPerson struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
 	Email       string    `json:"email"`
-	Suspended   bool      `json:"suspended"`
+	Status      string    `json:"status"`
 	IsModerator bool      `json:"is_moderator"`
 }
 

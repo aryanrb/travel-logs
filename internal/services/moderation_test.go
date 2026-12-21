@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -26,8 +25,7 @@ func TestLoginRefusesSuspended(t *testing.T) {
 	id := res.User.ID
 	e.users = append(e.users, id)
 
-	now := time.Now()
-	if err := e.q.SetUserSuspended(e.ctx, models.SetUserSuspendedParams{SuspendedAt: &now, ID: id}); err != nil {
+	if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: "suspended", ID: id}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = svc.Login(e.ctx, types.LoginInput{Email: email, Password: "password123"})
@@ -36,7 +34,7 @@ func TestLoginRefusesSuspended(t *testing.T) {
 		t.Fatalf("message = %q", err.Error())
 	}
 
-	if err := e.q.SetUserSuspended(e.ctx, models.SetUserSuspendedParams{SuspendedAt: nil, ID: id}); err != nil {
+	if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: "active", ID: id}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Login(e.ctx, types.LoginInput{Email: email, Password: "password123"}); err != nil {
@@ -71,8 +69,7 @@ func TestSuspendedTokenRefused(t *testing.T) {
 	if ran, err := runMW(t, id, auth.Middleware, active); err != nil || !ran {
 		t.Fatalf("active user: ran=%v err=%v", ran, err)
 	}
-	now := time.Now()
-	if err := e.q.SetUserSuspended(e.ctx, models.SetUserSuspendedParams{SuspendedAt: &now, ID: id}); err != nil {
+	if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: "suspended", ID: id}); err != nil {
 		t.Fatal(err)
 	}
 	ran, err := runMW(t, id, auth.Middleware, active)

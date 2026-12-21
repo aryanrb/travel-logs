@@ -29,6 +29,69 @@ func (q *Queries) ActionReportsForSubject(ctx context.Context, arg ActionReports
 	return err
 }
 
+const closePendingAppeals = `-- name: ClosePendingAppeals :exec
+UPDATE appeals
+SET status = $1::text, handled_by = $2::uuid, handled_at = now()
+WHERE user_id = $3 AND status = 'pending'
+`
+
+type ClosePendingAppealsParams struct {
+	Status    string    `db:"status" json:"status"`
+	HandledBy uuid.UUID `db:"handled_by" json:"handled_by"`
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) ClosePendingAppeals(ctx context.Context, arg ClosePendingAppealsParams) error {
+	_, err := q.db.Exec(ctx, closePendingAppeals, arg.Status, arg.HandledBy, arg.UserID)
+	return err
+}
+
+const decideAppeal = `-- name: DecideAppeal :execrows
+UPDATE appeals
+SET status = $1::text, handled_by = $2::uuid, handled_at = now(), response_note = $3
+WHERE id = $4 AND status = 'pending'
+`
+
+type DecideAppealParams struct {
+	Status       string    `db:"status" json:"status"`
+	HandledBy    uuid.UUID `db:"handled_by" json:"handled_by"`
+	ResponseNote *string   `db:"response_note" json:"response_note"`
+	ID           uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *Queries) DecideAppeal(ctx context.Context, arg DecideAppealParams) (int64, error) {
+	result, err := q.db.Exec(ctx, decideAppeal,
+		arg.Status,
+		arg.HandledBy,
+		arg.ResponseNote,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getAppeal = `-- name: GetAppeal :one
+SELECT id, user_id, body, status, created_at, handled_by, handled_at, response_note FROM appeals WHERE id = $1
+`
+
+func (q *Queries) GetAppeal(ctx context.Context, id uuid.UUID) (Appeal, error) {
+	row := q.db.QueryRow(ctx, getAppeal, id)
+	var i Appeal
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Body,
+		&i.Status,
+		&i.CreatedAt,
+		&i.HandledBy,
+		&i.HandledAt,
+		&i.ResponseNote,
+	)
+	return i, err
+}
+
 const getReport = `-- name: GetReport :one
 SELECT id, reporter_id, subject_type, subject_id, reason, details, status, created_at, handled_by, handled_at FROM reports WHERE id = $1
 `
@@ -52,18 +115,97 @@ func (q *Queries) GetReport(ctx context.Context, id uuid.UUID) (Report, error) {
 }
 
 const getUserStatus = `-- name: GetUserStatus :one
-SELECT is_moderator, suspended_at FROM users WHERE id = $1
+SELECT is_moderator, account_status FROM users WHERE id = $1
 `
 
 type GetUserStatusRow struct {
-	IsModerator bool       `db:"is_moderator" json:"is_moderator"`
-	SuspendedAt *time.Time `db:"suspended_at" json:"suspended_at"`
+	IsModerator   bool   `db:"is_moderator" json:"is_moderator"`
+	AccountStatus string `db:"account_status" json:"account_status"`
 }
 
 func (q *Queries) GetUserStatus(ctx context.Context, id uuid.UUID) (GetUserStatusRow, error) {
 	row := q.db.QueryRow(ctx, getUserStatus, id)
 	var i GetUserStatusRow
-	err := row.Scan(&i.IsModerator, &i.SuspendedAt)
+	err := row.Scan(&i.IsModerator, &i.AccountStatus)
+	return i, err
+}
+
+const insertAppeal = `-- name: InsertAppeal :one
+INSERT INTO appeals (user_id, body) VALUES ($1, $2) RETURNING id, user_id, body, status, created_at, handled_by, handled_at, response_note
+`
+
+type InsertAppealParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Body   string    `db:"body" json:"body"`
+}
+
+func (q *Queries) InsertAppeal(ctx context.Context, arg InsertAppealParams) (Appeal, error) {
+	row := q.db.QueryRow(ctx, insertAppeal, arg.UserID, arg.Body)
+	var i Appeal
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Body,
+		&i.Status,
+		&i.CreatedAt,
+		&i.HandledBy,
+		&i.HandledAt,
+		&i.ResponseNote,
+	)
+	return i, err
+}
+
+const insertModerationAction = `-- name: InsertModerationAction :exec
+INSERT INTO moderation_actions (user_id, moderator_id, action, reason, note, report_id)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertModerationActionParams struct {
+	UserID      uuid.UUID  `db:"user_id" json:"user_id"`
+	ModeratorID *uuid.UUID `db:"moderator_id" json:"moderator_id"`
+	Action      string     `db:"action" json:"action"`
+	Reason      *string    `db:"reason" json:"reason"`
+	Note        *string    `db:"note" json:"note"`
+	ReportID    *uuid.UUID `db:"report_id" json:"report_id"`
+}
+
+func (q *Queries) InsertModerationAction(ctx context.Context, arg InsertModerationActionParams) error {
+	_, err := q.db.Exec(ctx, insertModerationAction,
+		arg.UserID,
+		arg.ModeratorID,
+		arg.Action,
+		arg.Reason,
+		arg.Note,
+		arg.ReportID,
+	)
+	return err
+}
+
+const latestAppealSince = `-- name: LatestAppealSince :one
+SELECT id, user_id, body, status, created_at, handled_by, handled_at, response_note FROM appeals
+WHERE user_id = $1 AND created_at >= $2::timestamptz
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type LatestAppealSinceParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Since  time.Time `db:"since" json:"since"`
+}
+
+func (q *Queries) LatestAppealSince(ctx context.Context, arg LatestAppealSinceParams) (Appeal, error) {
+	row := q.db.QueryRow(ctx, latestAppealSince, arg.UserID, arg.Since)
+	var i Appeal
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Body,
+		&i.Status,
+		&i.CreatedAt,
+		&i.HandledBy,
+		&i.HandledAt,
+		&i.ResponseNote,
+	)
 	return i, err
 }
 
@@ -94,6 +236,72 @@ func (q *Queries) ListClosedReports(ctx context.Context, lim int32) ([]Report, e
 			&i.CreatedAt,
 			&i.HandledBy,
 			&i.HandledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listModerationActions = `-- name: ListModerationActions :many
+SELECT id, user_id, moderator_id, action, reason, note, report_id, created_at FROM moderation_actions WHERE user_id = $1 ORDER BY created_at DESC
+`
+
+func (q *Queries) ListModerationActions(ctx context.Context, userID uuid.UUID) ([]ModerationAction, error) {
+	rows, err := q.db.Query(ctx, listModerationActions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ModerationAction{}
+	for rows.Next() {
+		var i ModerationAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ModeratorID,
+			&i.Action,
+			&i.Reason,
+			&i.Note,
+			&i.ReportID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingAppeals = `-- name: ListPendingAppeals :many
+SELECT id, user_id, body, status, created_at, handled_by, handled_at, response_note FROM appeals WHERE status = 'pending' ORDER BY created_at ASC
+`
+
+func (q *Queries) ListPendingAppeals(ctx context.Context) ([]Appeal, error) {
+	rows, err := q.db.Query(ctx, listPendingAppeals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Appeal{}
+	for rows.Next() {
+		var i Appeal
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Body,
+			&i.Status,
+			&i.CreatedAt,
+			&i.HandledBy,
+			&i.HandledAt,
+			&i.ResponseNote,
 		); err != nil {
 			return nil, err
 		}
@@ -168,17 +376,35 @@ func (q *Queries) SetReportStatus(ctx context.Context, arg SetReportStatusParams
 	return result.RowsAffected(), nil
 }
 
-const setUserSuspended = `-- name: SetUserSuspended :exec
-UPDATE users SET suspended_at = $1 WHERE id = $2
+const setUserRestriction = `-- name: SetUserRestriction :exec
+UPDATE users SET
+    account_status = $1::text,
+    restricted_at = CASE WHEN $1::text = 'active' THEN NULL ELSE now() END,
+    restricted_by = CASE WHEN $1::text = 'active' THEN NULL ELSE $2::uuid END,
+    restriction_reason = CASE WHEN $1::text = 'active' THEN NULL ELSE $3::text END,
+    restriction_note = CASE WHEN $1::text = 'active' THEN NULL ELSE $4::text END,
+    restriction_report_id = CASE WHEN $1::text = 'active' THEN NULL ELSE $5::uuid END
+WHERE id = $6
 `
 
-type SetUserSuspendedParams struct {
-	SuspendedAt *time.Time `db:"suspended_at" json:"suspended_at"`
-	ID          uuid.UUID  `db:"id" json:"id"`
+type SetUserRestrictionParams struct {
+	AccountStatus       string     `db:"account_status" json:"account_status"`
+	RestrictedBy        *uuid.UUID `db:"restricted_by" json:"restricted_by"`
+	RestrictionReason   *string    `db:"restriction_reason" json:"restriction_reason"`
+	RestrictionNote     *string    `db:"restriction_note" json:"restriction_note"`
+	RestrictionReportID *uuid.UUID `db:"restriction_report_id" json:"restriction_report_id"`
+	ID                  uuid.UUID  `db:"id" json:"id"`
 }
 
-func (q *Queries) SetUserSuspended(ctx context.Context, arg SetUserSuspendedParams) error {
-	_, err := q.db.Exec(ctx, setUserSuspended, arg.SuspendedAt, arg.ID)
+func (q *Queries) SetUserRestriction(ctx context.Context, arg SetUserRestrictionParams) error {
+	_, err := q.db.Exec(ctx, setUserRestriction,
+		arg.AccountStatus,
+		arg.RestrictedBy,
+		arg.RestrictionReason,
+		arg.RestrictionNote,
+		arg.RestrictionReportID,
+		arg.ID,
+	)
 	return err
 }
 

@@ -191,6 +191,7 @@ func (s *PublicService) ListTrips(ctx context.Context, p types.ExploreParams, vi
 			CostPerPerson: cpp,
 			Likes:         int64(r.LikesCount),
 			Saves:         int64(r.SavesCount),
+			Comments:      int64(r.CommentsCount),
 		}
 		if cpp != nil && p.Currency != "" && !strings.EqualFold(p.Currency, t.Currency) {
 			if conv, ok := rates.convert(*cpp, t.Currency, p.Currency); ok {

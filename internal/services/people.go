@@ -75,6 +75,7 @@ func (s *SocialService) Profile(ctx context.Context, targetID uuid.UUID, viewerI
 				CostPerPerson: costPerPerson(r.Trip.ShowCostsPublic, r.TotalSpent, r.Travellers),
 				Likes:         int64(r.LikesCount),
 				Saves:         int64(r.SavesCount),
+				Comments:      int64(r.CommentsCount),
 			}
 		}
 		if err := decorateViewerFlags(ctx, s.q, trips, viewerID); err != nil {

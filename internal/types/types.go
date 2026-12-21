@@ -384,6 +384,8 @@ type PublicTripListItem struct {
 	LikedByMe bool  `json:"liked_by_me"`
 	Saves     int64 `json:"saves"`
 	SavedByMe bool  `json:"saved_by_me"`
+	// Comments counts replies too, and only comments by active accounts.
+	Comments int64 `json:"comments"`
 }
 
 type ConvertedCost struct {

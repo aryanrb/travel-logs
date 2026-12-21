@@ -496,10 +496,11 @@ conversion and sorting happen on the server so paging stays correct.
 | `limit`, `cursor` | Paging (default `limit` 20, max 100). Response `next_cursor` is absent on the last page; pass it back as `cursor`. |
 
 Each list item: `{ trip, destinations: [name], owner_name, cost_per_person,
-cost_per_person_converted?, likes, liked_by_me, saves, saved_by_me }`.
+cost_per_person_converted?, likes, liked_by_me, saves, saved_by_me, comments }`.
 - `cost_per_person`: total spent ÷ travellers (minor units of the trip currency), or `null` when the owner keeps costs private.
 - `cost_per_person_converted`: `{amount, currency}`, only when a different `currency` was requested (approximate; label it "≈").
 - `likes`/`liked_by_me`/`saves`/`saved_by_me`: see Likes & saves.
+- `comments`: comments on the trip, replies included, by active accounts only (also on profile trip lists).
 
 Public trip objects carry `owner_id` (list items and detail) so the web app can
 link owner names to `/u/<owner_id>`. Public trips and destinations carry

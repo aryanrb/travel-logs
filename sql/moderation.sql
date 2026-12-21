@@ -40,6 +40,11 @@ VALUES (@user_id, sqlc.narg('moderator_id'), @action, sqlc.narg('reason'), sqlc.
 -- name: ListModerationActions :many
 SELECT * FROM moderation_actions WHERE user_id = $1 ORDER BY created_at DESC;
 
+-- name: AcceptPendingAppeals :execrows
+UPDATE appeals
+SET status = 'accepted', handled_by = @handled_by::uuid, handled_at = now()
+WHERE user_id = @user_id AND status = 'pending';
+
 -- name: InsertAppeal :one
 INSERT INTO appeals (user_id, body) VALUES (@user_id, @body) RETURNING *;
 

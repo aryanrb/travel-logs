@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	AcceptFriendRequest(ctx context.Context, arg AcceptFriendRequestParams) error
 	AcceptInvite(ctx context.Context, arg AcceptInviteParams) (TripParticipant, error)
+	AcceptPendingAppeals(ctx context.Context, arg AcceptPendingAppealsParams) (int64, error)
 	ActionReportsForSubject(ctx context.Context, arg ActionReportsForSubjectParams) error
 	ArchiveTrip(ctx context.Context, id uuid.UUID) error
 	// ─── Blocks ───────────────────────────────────────────────────────────────────

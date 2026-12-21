@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -144,4 +145,181 @@ func (s *ModerationService) Resolve(ctx context.Context, moderatorID, reportID u
 		return apperror.Conflict("This report was already handled.")
 	}
 	return nil
+}
+
+// inTx runs fn in one transaction.
+func (s *ModerationService) inTx(ctx context.Context, fn func(q *models.Queries) error) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return apperror.FromDB(err)
+	}
+	defer tx.Rollback(ctx)
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return apperror.FromDB(err)
+	}
+	return nil
+}
+
+func (s *ModerationService) UnpublishTrip(ctx context.Context, moderatorID, tripID uuid.UUID) error {
+	return s.inTx(ctx, func(q *models.Queries) error {
+		if _, err := q.GetTrip(ctx, tripID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperror.NotFound("Trip not found")
+			}
+			return apperror.FromDB(err)
+		}
+		if err := q.UnpublishTrip(ctx, tripID); err != nil {
+			return apperror.FromDB(err)
+		}
+		return s.actionReports(ctx, q, moderatorID, "trip", tripID)
+	})
+}
+
+func (s *ModerationService) DeleteComment(ctx context.Context, moderatorID, commentID uuid.UUID) error {
+	return s.inTx(ctx, func(q *models.Queries) error {
+		if _, err := q.GetComment(ctx, commentID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperror.NotFound("Comment not found")
+			}
+			return apperror.FromDB(err)
+		}
+		if err := q.DeleteComment(ctx, commentID); err != nil {
+			return apperror.FromDB(err)
+		}
+		return s.actionReports(ctx, q, moderatorID, "comment", commentID)
+	})
+}
+
+func (s *ModerationService) actionReports(ctx context.Context, q *models.Queries, moderatorID uuid.UUID, typ string, id uuid.UUID) error {
+	if err := q.ActionReportsForSubject(ctx, models.ActionReportsForSubjectParams{HandledBy: moderatorID, SubjectType: typ, SubjectID: id}); err != nil {
+		return apperror.FromDB(err)
+	}
+	return nil
+}
+
+func validRestrictInput(in types.RestrictInput) error {
+	switch in.Reason {
+	case "spam", "harassment", "inappropriate", "misleading", "other":
+	default:
+		return apperror.UnprocessableEntity("reason must be spam, harassment, inappropriate, misleading or other")
+	}
+	if in.Note != nil && utf8.RuneCountInString(*in.Note) > 500 {
+		return apperror.UnprocessableEntity("note must be 500 characters or fewer")
+	}
+	return nil
+}
+
+// restrict validates and applies a suspension or ban in one transaction.
+func (s *ModerationService) restrict(ctx context.Context, moderatorID, userID uuid.UUID, in types.RestrictInput, status string) error {
+	if err := validRestrictInput(in); err != nil {
+		return err
+	}
+	return s.inTx(ctx, func(q *models.Queries) error {
+		cur, err := q.GetUserStatus(ctx, userID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperror.NotFound("User not found")
+			}
+			return apperror.FromDB(err)
+		}
+		if userID == moderatorID || cur.IsModerator {
+			return apperror.UnprocessableEntity("Moderators can't be suspended or banned here.")
+		}
+		if cur.AccountStatus == "banned" {
+			if status == "banned" {
+				return apperror.Conflict("This account is already banned.")
+			}
+			return apperror.Conflict("This account is banned.")
+		}
+		if err := q.SetUserRestriction(ctx, models.SetUserRestrictionParams{
+			AccountStatus: status, RestrictedBy: &moderatorID, RestrictionReason: &in.Reason,
+			RestrictionNote: in.Note, RestrictionReportID: in.ReportID, ID: userID,
+		}); err != nil {
+			return apperror.FromDB(err)
+		}
+		if status == "banned" {
+			if err := q.ClosePendingAppeals(ctx, models.ClosePendingAppealsParams{Status: "closed", HandledBy: moderatorID, UserID: userID}); err != nil {
+				return apperror.FromDB(err)
+			}
+		}
+		action := "suspended"
+		if status == "banned" {
+			action = "banned"
+		}
+		if err := q.InsertModerationAction(ctx, models.InsertModerationActionParams{
+			UserID: userID, ModeratorID: &moderatorID, Action: action, Reason: &in.Reason, Note: in.Note, ReportID: in.ReportID,
+		}); err != nil {
+			return apperror.FromDB(err)
+		}
+		return s.actionReports(ctx, q, moderatorID, "user", userID)
+	})
+}
+
+func (s *ModerationService) Suspend(ctx context.Context, moderatorID, userID uuid.UUID, in types.RestrictInput) error {
+	return s.restrict(ctx, moderatorID, userID, in, "suspended")
+}
+
+func (s *ModerationService) Ban(ctx context.Context, moderatorID, userID uuid.UUID, in types.RestrictInput) error {
+	return s.restrict(ctx, moderatorID, userID, in, "banned")
+}
+
+// lift returns a user to active from the required status and writes the action row.
+func (s *ModerationService) lift(ctx context.Context, moderatorID, userID uuid.UUID, from, action, msg string) error {
+	return s.inTx(ctx, func(q *models.Queries) error {
+		cur, err := q.GetUserStatus(ctx, userID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperror.NotFound("User not found")
+			}
+			return apperror.FromDB(err)
+		}
+		if cur.AccountStatus != from {
+			return apperror.Conflict(msg)
+		}
+		if err := q.SetUserRestriction(ctx, models.SetUserRestrictionParams{AccountStatus: "active", ID: userID}); err != nil {
+			return apperror.FromDB(err)
+		}
+		if from == "suspended" {
+			n, err := q.AcceptPendingAppeals(ctx, models.AcceptPendingAppealsParams{HandledBy: moderatorID, UserID: userID})
+			if err != nil {
+				return apperror.FromDB(err)
+			}
+			if n > 0 {
+				action = "appeal_accepted"
+			}
+		}
+		if err := q.InsertModerationAction(ctx, models.InsertModerationActionParams{UserID: userID, ModeratorID: &moderatorID, Action: action}); err != nil {
+			return apperror.FromDB(err)
+		}
+		return nil
+	})
+}
+
+func (s *ModerationService) Lift(ctx context.Context, moderatorID, userID uuid.UUID) error {
+	return s.lift(ctx, moderatorID, userID, "suspended", "lifted", "This account isn't suspended.")
+}
+
+func (s *ModerationService) Unban(ctx context.Context, moderatorID, userID uuid.UUID) error {
+	return s.lift(ctx, moderatorID, userID, "banned", "unbanned", "This account isn't banned.")
+}
+
+func (s *ModerationService) History(ctx context.Context, userID uuid.UUID) ([]types.ModAction, error) {
+	rows, err := s.q.ListModerationActions(ctx, userID)
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	out := make([]types.ModAction, 0, len(rows))
+	for _, r := range rows {
+		a := types.ModAction{ID: r.ID, Action: r.Action, Reason: r.Reason, Note: r.Note, ReportID: r.ReportID, CreatedAt: r.CreatedAt}
+		if r.ModeratorID != nil {
+			if a.Moderator, err = s.person(ctx, *r.ModeratorID); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }

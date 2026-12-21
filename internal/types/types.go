@@ -834,3 +834,19 @@ type ModReport struct {
 type ResolveReportInput struct {
 	Status string `json:"status"`
 }
+
+type RestrictInput struct {
+	Reason   string     `json:"reason"`
+	Note     *string    `json:"note"`
+	ReportID *uuid.UUID `json:"report_id"`
+}
+
+type ModAction struct {
+	ID        uuid.UUID  `json:"id"`
+	Action    string     `json:"action"`
+	Reason    *string    `json:"reason"`
+	Note      *string    `json:"note"`
+	ReportID  *uuid.UUID `json:"report_id"`
+	Moderator *ModPerson `json:"moderator"`
+	CreatedAt time.Time  `json:"created_at"`
+}

@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -12,6 +14,7 @@ import (
 	"travel-service/internal/auth"
 	"travel-service/internal/models"
 	"travel-service/internal/types"
+	"travel-service/internal/utils/apperror"
 )
 
 func TestLoginRefusesBanned(t *testing.T) {
@@ -297,5 +300,231 @@ func TestResolveClosedReport(t *testing.T) {
 	}
 	if r := findReport(ro, open); r == nil || r.HandledBy != nil {
 		t.Fatalf("open report %+v", r)
+	}
+}
+
+func (e *pubEnv) makeMod(name string) uuid.UUID {
+	e.t.Helper()
+	id := e.user(name)
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET is_moderator = true WHERE id=$1", id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+func reportStatus(t *testing.T, e *pubEnv, id uuid.UUID) models.Report {
+	t.Helper()
+	r, err := e.q.GetReport(e.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func httpCode(err error) int {
+	var ae *apperror.Error
+	if errors.As(err, &ae) {
+		return ae.Status()
+	}
+	return 0
+}
+
+func TestUnpublishTripActionsReports(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mod")
+	owner := e.user("Owner")
+	rep := e.user("Rita")
+	trip := e.trip(owner, "T", nil, nil)
+	e.publish(trip, false)
+	rid := e.report(rep, "trip", trip)
+	if err := svc.UnpublishTrip(e.ctx, mod, trip); err != nil {
+		t.Fatal(err)
+	}
+	tr, _ := e.q.GetTrip(e.ctx, trip)
+	if tr.IsPublic {
+		t.Fatal("still public")
+	}
+	r := reportStatus(t, e, rid)
+	if r.Status != "actioned" || r.HandledBy == nil || *r.HandledBy != mod {
+		t.Fatalf("report %+v", r)
+	}
+	if httpCode(svc.UnpublishTrip(e.ctx, mod, uuid.New())) != 404 {
+		t.Fatal("want 404")
+	}
+}
+
+func TestDeleteCommentActionsReports(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mod")
+	owner := e.user("Owner")
+	rep := e.user("Rita")
+	trip := e.trip(owner, "T", nil, nil)
+	cm, err := e.q.InsertComment(e.ctx, models.InsertCommentParams{TripID: trip, AuthorID: owner, Body: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rid := e.report(rep, "comment", cm.ID)
+	if err := svc.DeleteComment(e.ctx, mod, cm.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.q.GetComment(e.ctx, cm.ID); err == nil {
+		t.Fatal("comment still there")
+	}
+	r := reportStatus(t, e, rid)
+	if r.Status != "actioned" || r.HandledBy == nil || *r.HandledBy != mod {
+		t.Fatalf("report %+v", r)
+	}
+	if httpCode(svc.DeleteComment(e.ctx, mod, cm.ID)) != 404 {
+		t.Fatal("want 404")
+	}
+}
+
+func TestSuspendLiftHistory(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mody")
+	u := e.user("Bad")
+	rep := e.user("Rita")
+	rid := e.report(rep, "user", u)
+	note := "twice"
+	if err := svc.Suspend(e.ctx, mod, u, types.RestrictInput{Reason: "spam", Note: &note}); err != nil {
+		t.Fatal(err)
+	}
+	us, _ := e.q.GetUserByID(e.ctx, u)
+	if us.AccountStatus != "suspended" || us.RestrictedAt == nil || us.RestrictedBy == nil || *us.RestrictedBy != mod ||
+		us.RestrictionReason == nil || *us.RestrictionReason != "spam" || us.RestrictionNote == nil {
+		t.Fatalf("user %+v", us)
+	}
+	if reportStatus(t, e, rid).Status != "actioned" {
+		t.Fatal("report not actioned")
+	}
+	if err := svc.Lift(e.ctx, mod, u); err != nil {
+		t.Fatal(err)
+	}
+	us, _ = e.q.GetUserByID(e.ctx, u)
+	if us.AccountStatus != "active" || us.RestrictedAt != nil || us.RestrictionReason != nil || us.RestrictionNote != nil || us.RestrictedBy != nil {
+		t.Fatalf("user %+v", us)
+	}
+	h, err := svc.History(e.ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h) != 2 || h[0].Action != "lifted" || h[1].Action != "suspended" {
+		t.Fatalf("history %+v", h)
+	}
+	if h[1].Moderator == nil || h[1].Moderator.Name != "Mody" || h[1].Reason == nil || *h[1].Reason != "spam" {
+		t.Fatalf("suspended row %+v", h[1])
+	}
+	if httpCode(svc.Lift(e.ctx, mod, u)) != 409 {
+		t.Fatal("lift active want 409")
+	}
+}
+
+func TestBanReplacesSuspension(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mod")
+	u := e.user("Bad")
+	in := types.RestrictInput{Reason: "harassment"}
+	if err := svc.Suspend(e.ctx, mod, u, in); err != nil {
+		t.Fatal(err)
+	}
+	ap, err := e.q.InsertAppeal(e.ctx, models.InsertAppealParams{UserID: u, Body: "sorry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Ban(e.ctx, mod, u, in); err != nil {
+		t.Fatal(err)
+	}
+	us, _ := e.q.GetUserByID(e.ctx, u)
+	if us.AccountStatus != "banned" {
+		t.Fatalf("status %s", us.AccountStatus)
+	}
+	a, _ := e.q.GetAppeal(e.ctx, ap.ID)
+	if a.Status != "closed" || a.HandledBy == nil || *a.HandledBy != mod {
+		t.Fatalf("appeal %+v", a)
+	}
+	err = svc.Suspend(e.ctx, mod, u, in)
+	if httpCode(err) != 409 {
+		t.Fatalf("suspend banned: %v", err)
+	}
+	if httpCode(svc.Ban(e.ctx, mod, u, in)) != 409 {
+		t.Fatal("ban banned want 409")
+	}
+	if httpCode(svc.Lift(e.ctx, mod, u)) != 409 {
+		t.Fatal("lift banned want 409")
+	}
+	if err := svc.Unban(e.ctx, mod, u); err != nil {
+		t.Fatal(err)
+	}
+	us, _ = e.q.GetUserByID(e.ctx, u)
+	if us.AccountStatus != "active" {
+		t.Fatalf("status %s", us.AccountStatus)
+	}
+	if httpCode(svc.Unban(e.ctx, mod, u)) != 409 {
+		t.Fatal("unban active want 409")
+	}
+	h, _ := svc.History(e.ctx, u)
+	if len(h) != 3 || h[0].Action != "unbanned" || h[1].Action != "banned" || h[2].Action != "suspended" {
+		t.Fatalf("history %+v", h)
+	}
+}
+
+func TestLiftAcceptsAppeal(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mod")
+	u := e.user("Bad")
+	if err := svc.Suspend(e.ctx, mod, u, types.RestrictInput{Reason: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	ap, _ := e.q.InsertAppeal(e.ctx, models.InsertAppealParams{UserID: u, Body: "please"})
+	if err := svc.Lift(e.ctx, mod, u); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := e.q.GetAppeal(e.ctx, ap.ID)
+	if a.Status != "accepted" || a.HandledBy == nil || *a.HandledBy != mod || a.HandledAt == nil {
+		t.Fatalf("appeal %+v", a)
+	}
+	h, _ := svc.History(e.ctx, u)
+	if len(h) != 2 || h[0].Action != "appeal_accepted" {
+		t.Fatalf("history %+v", h)
+	}
+}
+
+func TestCannotRestrictModerator(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mod")
+	other := e.makeMod("Other")
+	in := types.RestrictInput{Reason: "spam"}
+	for _, target := range []uuid.UUID{mod, other} {
+		for name, err := range map[string]error{
+			"suspend": svc.Suspend(e.ctx, mod, target, in),
+			"ban":     svc.Ban(e.ctx, mod, target, in),
+		} {
+			if httpCode(err) != 422 {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+	}
+}
+
+func TestRestrictValidation(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mod")
+	u := e.user("Bad")
+	if httpCode(svc.Suspend(e.ctx, mod, u, types.RestrictInput{Reason: "rude"})) != 422 {
+		t.Fatal("bad reason want 422")
+	}
+	long := strings.Repeat("a", 501)
+	if httpCode(svc.Ban(e.ctx, mod, u, types.RestrictInput{Reason: "spam", Note: &long})) != 422 {
+		t.Fatal("long note want 422")
+	}
+	if httpCode(svc.Suspend(e.ctx, mod, uuid.New(), types.RestrictInput{Reason: "spam"})) != 404 {
+		t.Fatal("missing user want 404")
 	}
 }

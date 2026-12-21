@@ -12,6 +12,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const acceptPendingAppeals = `-- name: AcceptPendingAppeals :execrows
+UPDATE appeals
+SET status = 'accepted', handled_by = $1::uuid, handled_at = now()
+WHERE user_id = $2 AND status = 'pending'
+`
+
+type AcceptPendingAppealsParams struct {
+	HandledBy uuid.UUID `db:"handled_by" json:"handled_by"`
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) AcceptPendingAppeals(ctx context.Context, arg AcceptPendingAppealsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, acceptPendingAppeals, arg.HandledBy, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const actionReportsForSubject = `-- name: ActionReportsForSubject :exec
 UPDATE reports
 SET status = 'actioned', handled_by = $1::uuid, handled_at = now()

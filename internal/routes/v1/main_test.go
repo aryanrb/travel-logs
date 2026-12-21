@@ -17,9 +17,6 @@ func TestSuspendedWritesMatchRoutes(t *testing.T) {
 		have[r.Method+" "+r.Path] = true
 	}
 	for k := range suspendedWrites {
-		if k == "POST "+Prefix+"/me/appeal" {
-			continue // added by the appeals task
-		}
 		if !have[k] {
 			t.Errorf("allowlist key %q matches no route", k)
 		}

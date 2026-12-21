@@ -80,8 +80,8 @@ func (h *PublicHandler) Unlike(c echo.Context) error {
 	return responder.JSONResponse(c, "unliked", http.StatusOK)
 }
 
-// Save/Unsave/ListSaved require auth. Save and Unsave are idempotent and 404 when
-// the trip isn't public.
+// Save/Unsave/ListSaved require auth. Save and Unsave are idempotent. Save 404s when
+// the trip isn't public; Unsave works on any trip (so a saved trip can always be removed).
 func (h *PublicHandler) Save(c echo.Context) error {
 	id, err := pathID(c, "id")
 	if err != nil {

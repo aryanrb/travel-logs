@@ -185,6 +185,10 @@ func (s *UserService) Me(ctx context.Context, userID uuid.UUID) (*types.PublicUs
 		return nil, apperror.FromDB(err)
 	}
 	pu := publicUser(u)
+	pu.IsModerator = &u.IsModerator
+	if pu.Restriction, err = NewAppealService().MyRestriction(ctx, userID); err != nil {
+		return nil, err
+	}
 	return &pu, nil
 }
 

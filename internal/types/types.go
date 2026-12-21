@@ -82,6 +82,9 @@ type PublicUser struct {
 	Email    string    `json:"email"`
 	PhotoURL *string   `json:"photo_url"`
 	Bio      *string   `json:"bio"`
+	// Set only by GET /me.
+	IsModerator *bool        `json:"is_moderator,omitempty"`
+	Restriction *Restriction `json:"restriction,omitempty"`
 }
 
 type AuthResponse struct {

@@ -678,3 +678,37 @@ func TestRestrictedContentHidden(t *testing.T) {
 		})
 	}
 }
+
+func TestUnsaveRestrictedOwnerTrip(t *testing.T) {
+	e := newPubEnv(t)
+	defer e.cleanup()
+	pub, mod := NewPublicService(), NewModerationService()
+	m := e.makeMod("Mody")
+	a, c := e.user("Aa"), e.user("Cc")
+	ta := e.trip(a, "A trip", nil, nil)
+	e.publish(ta, false)
+	if err := pub.Save(e.ctx, ta, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := pub.Like(e.ctx, ta, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := mod.Suspend(e.ctx, m, a, types.RestrictInput{Reason: "spam"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pub.Unsave(e.ctx, ta, c); err != nil {
+		t.Fatalf("unsave: %v", err)
+	}
+	if err := pub.Unlike(e.ctx, ta, c); err != nil {
+		t.Fatalf("unlike: %v", err)
+	}
+	if err := mod.Lift(e.ctx, m, a); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.q.IsSaved(e.ctx, models.IsSavedParams{UserID: c, TripID: ta}); s {
+		t.Fatal("save remains")
+	}
+	if l, _ := e.q.IsLiked(e.ctx, models.IsLikedParams{UserID: c, TripID: ta}); l {
+		t.Fatal("like remains")
+	}
+}

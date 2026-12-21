@@ -873,3 +873,47 @@ type ModLatest struct {
 	Trips    []ModTripItem    `json:"trips"`
 	Comments []ModCommentItem `json:"comments"`
 }
+
+type AppealInput struct {
+	Body string `json:"body"`
+}
+
+type RejectAppealInput struct {
+	Note string `json:"note"`
+}
+
+type MyAppeal struct {
+	Status       string     `json:"status"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ResponseNote *string    `json:"response_note"`
+	HandledAt    *time.Time `json:"handled_at"`
+}
+
+type RestrictionSubject struct {
+	Type   string     `json:"type"`
+	ID     uuid.UUID  `json:"id"`
+	TripID *uuid.UUID `json:"trip_id"`
+	Title  *string    `json:"title"`
+	Body   *string    `json:"body"`
+}
+
+type Restriction struct {
+	Status      string              `json:"status"`
+	Reason      string              `json:"reason"`
+	Note        *string             `json:"note"`
+	Since       time.Time           `json:"since"`
+	Subject     *RestrictionSubject `json:"subject"`
+	Appeal      *MyAppeal           `json:"appeal"`
+	CanAppeal   bool                `json:"can_appeal"`
+	CanAppealAt *time.Time          `json:"can_appeal_at"`
+}
+
+type ModAppeal struct {
+	ID        uuid.UUID   `json:"id"`
+	User      ModPerson   `json:"user"`
+	Body      string      `json:"body"`
+	CreatedAt time.Time   `json:"created_at"`
+	Reason    *string     `json:"reason"`
+	Note      *string     `json:"note"`
+	History   []ModAction `json:"history"`
+}

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -320,6 +321,35 @@ func (s *ModerationService) History(ctx context.Context, userID uuid.UUID) ([]ty
 			}
 		}
 		out = append(out, a)
+	}
+	return out, nil
+}
+
+const latestPageSize = 30
+
+// Latest lists the newest public trips and comments, including content by
+// restricted users, so moderators can still see it. before is an exclusive cursor.
+func (s *ModerationService) Latest(ctx context.Context, before *time.Time) (*types.ModLatest, error) {
+	trips, err := s.q.ListLatestPublicTrips(ctx, models.ListLatestPublicTripsParams{Before: before, Lim: latestPageSize})
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	comments, err := s.q.ListLatestPublicComments(ctx, models.ListLatestPublicCommentsParams{Before: before, Lim: latestPageSize})
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	out := &types.ModLatest{Trips: []types.ModTripItem{}, Comments: []types.ModCommentItem{}}
+	for _, t := range trips {
+		out.Trips = append(out.Trips, types.ModTripItem{
+			ID: t.ID, Title: t.Title, Description: t.Description, CoverImage: t.CoverImage, ChangedAt: t.ChangedAt,
+			Owner: types.ModPerson{ID: t.OwnerID, Name: t.OwnerName, Email: t.OwnerEmail, Status: t.OwnerStatus, IsModerator: t.OwnerIsModerator},
+		})
+	}
+	for _, c := range comments {
+		out.Comments = append(out.Comments, types.ModCommentItem{
+			ID: c.ID, Body: c.Body, TripID: c.TripID, TripTitle: c.TripTitle, ChangedAt: c.ChangedAt,
+			Author: types.ModPerson{ID: c.AuthorID, Name: c.AuthorName, Email: c.AuthorEmail, Status: c.AuthorStatus, IsModerator: c.AuthorIsModerator},
+		})
 	}
 	return out, nil
 }

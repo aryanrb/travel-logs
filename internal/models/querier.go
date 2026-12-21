@@ -148,6 +148,8 @@ type Querier interface {
 	ListExpenses(ctx context.Context, tripID uuid.UUID) ([]Expense, error)
 	ListExternalPayers(ctx context.Context, tripID uuid.UUID) ([]ExternalPayer, error)
 	ListIncomingRequests(ctx context.Context, userID uuid.UUID) ([]ListIncomingRequestsRow, error)
+	ListLatestPublicComments(ctx context.Context, arg ListLatestPublicCommentsParams) ([]ListLatestPublicCommentsRow, error)
+	ListLatestPublicTrips(ctx context.Context, arg ListLatestPublicTripsParams) ([]ListLatestPublicTripsRow, error)
 	ListModerationActions(ctx context.Context, userID uuid.UUID) ([]ModerationAction, error)
 	// Pending invitations addressed to this user, by account or by their email.
 	ListMyInvites(ctx context.Context, arg ListMyInvitesParams) ([]ListMyInvitesRow, error)

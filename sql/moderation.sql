@@ -75,3 +75,26 @@ SELECT * FROM reports
 WHERE status <> 'open'
 ORDER BY COALESCE(handled_at, created_at) DESC
 LIMIT @lim::int;
+
+-- name: ListLatestPublicTrips :many
+SELECT t.id, t.title, t.description, t.cover_image, t.updated_at AS changed_at,
+       u.id AS owner_id, u.name AS owner_name, u.email AS owner_email,
+       u.account_status AS owner_status, u.is_moderator AS owner_is_moderator
+FROM trips t
+JOIN users u ON u.id = t.owner_id
+WHERE t.is_public = true
+  AND (sqlc.narg('before')::timestamptz IS NULL OR t.updated_at < sqlc.narg('before')::timestamptz)
+ORDER BY t.updated_at DESC
+LIMIT @lim::int;
+
+-- name: ListLatestPublicComments :many
+SELECT c.id, c.body, c.trip_id, t.title AS trip_title, COALESCE(c.edited_at, c.created_at)::timestamptz AS changed_at,
+       u.id AS author_id, u.name AS author_name, u.email AS author_email,
+       u.account_status AS author_status, u.is_moderator AS author_is_moderator
+FROM comments c
+JOIN trips t ON t.id = c.trip_id
+JOIN users u ON u.id = c.author_id
+WHERE t.is_public = true
+  AND (sqlc.narg('before')::timestamptz IS NULL OR COALESCE(c.edited_at, c.created_at) < sqlc.narg('before')::timestamptz)
+ORDER BY COALESCE(c.edited_at, c.created_at) DESC
+LIMIT @lim::int;

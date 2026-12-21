@@ -850,3 +850,26 @@ type ModAction struct {
 	Moderator *ModPerson `json:"moderator"`
 	CreatedAt time.Time  `json:"created_at"`
 }
+
+type ModTripItem struct {
+	ID          uuid.UUID `json:"id"`
+	Title       string    `json:"title"`
+	Description *string   `json:"description"`
+	CoverImage  *string   `json:"cover_image"`
+	Owner       ModPerson `json:"owner"`
+	ChangedAt   time.Time `json:"changed_at"`
+}
+
+type ModCommentItem struct {
+	ID        uuid.UUID `json:"id"`
+	Body      string    `json:"body"`
+	TripID    uuid.UUID `json:"trip_id"`
+	TripTitle string    `json:"trip_title"`
+	Author    ModPerson `json:"author"`
+	ChangedAt time.Time `json:"changed_at"`
+}
+
+type ModLatest struct {
+	Trips    []ModTripItem    `json:"trips"`
+	Comments []ModCommentItem `json:"comments"`
+}

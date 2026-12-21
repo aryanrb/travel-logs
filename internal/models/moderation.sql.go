@@ -266,6 +266,129 @@ func (q *Queries) ListClosedReports(ctx context.Context, lim int32) ([]Report, e
 	return items, nil
 }
 
+const listLatestPublicComments = `-- name: ListLatestPublicComments :many
+SELECT c.id, c.body, c.trip_id, t.title AS trip_title, COALESCE(c.edited_at, c.created_at)::timestamptz AS changed_at,
+       u.id AS author_id, u.name AS author_name, u.email AS author_email,
+       u.account_status AS author_status, u.is_moderator AS author_is_moderator
+FROM comments c
+JOIN trips t ON t.id = c.trip_id
+JOIN users u ON u.id = c.author_id
+WHERE t.is_public = true
+  AND ($1::timestamptz IS NULL OR COALESCE(c.edited_at, c.created_at) < $1::timestamptz)
+ORDER BY COALESCE(c.edited_at, c.created_at) DESC
+LIMIT $2::int
+`
+
+type ListLatestPublicCommentsParams struct {
+	Before *time.Time `db:"before" json:"before"`
+	Lim    int32      `db:"lim" json:"lim"`
+}
+
+type ListLatestPublicCommentsRow struct {
+	ID                uuid.UUID `db:"id" json:"id"`
+	Body              string    `db:"body" json:"body"`
+	TripID            uuid.UUID `db:"trip_id" json:"trip_id"`
+	TripTitle         string    `db:"trip_title" json:"trip_title"`
+	ChangedAt         time.Time `db:"changed_at" json:"changed_at"`
+	AuthorID          uuid.UUID `db:"author_id" json:"author_id"`
+	AuthorName        string    `db:"author_name" json:"author_name"`
+	AuthorEmail       string    `db:"author_email" json:"author_email"`
+	AuthorStatus      string    `db:"author_status" json:"author_status"`
+	AuthorIsModerator bool      `db:"author_is_moderator" json:"author_is_moderator"`
+}
+
+func (q *Queries) ListLatestPublicComments(ctx context.Context, arg ListLatestPublicCommentsParams) ([]ListLatestPublicCommentsRow, error) {
+	rows, err := q.db.Query(ctx, listLatestPublicComments, arg.Before, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestPublicCommentsRow{}
+	for rows.Next() {
+		var i ListLatestPublicCommentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.TripID,
+			&i.TripTitle,
+			&i.ChangedAt,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorEmail,
+			&i.AuthorStatus,
+			&i.AuthorIsModerator,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestPublicTrips = `-- name: ListLatestPublicTrips :many
+SELECT t.id, t.title, t.description, t.cover_image, t.updated_at AS changed_at,
+       u.id AS owner_id, u.name AS owner_name, u.email AS owner_email,
+       u.account_status AS owner_status, u.is_moderator AS owner_is_moderator
+FROM trips t
+JOIN users u ON u.id = t.owner_id
+WHERE t.is_public = true
+  AND ($1::timestamptz IS NULL OR t.updated_at < $1::timestamptz)
+ORDER BY t.updated_at DESC
+LIMIT $2::int
+`
+
+type ListLatestPublicTripsParams struct {
+	Before *time.Time `db:"before" json:"before"`
+	Lim    int32      `db:"lim" json:"lim"`
+}
+
+type ListLatestPublicTripsRow struct {
+	ID               uuid.UUID `db:"id" json:"id"`
+	Title            string    `db:"title" json:"title"`
+	Description      *string   `db:"description" json:"description"`
+	CoverImage       *string   `db:"cover_image" json:"cover_image"`
+	ChangedAt        time.Time `db:"changed_at" json:"changed_at"`
+	OwnerID          uuid.UUID `db:"owner_id" json:"owner_id"`
+	OwnerName        string    `db:"owner_name" json:"owner_name"`
+	OwnerEmail       string    `db:"owner_email" json:"owner_email"`
+	OwnerStatus      string    `db:"owner_status" json:"owner_status"`
+	OwnerIsModerator bool      `db:"owner_is_moderator" json:"owner_is_moderator"`
+}
+
+func (q *Queries) ListLatestPublicTrips(ctx context.Context, arg ListLatestPublicTripsParams) ([]ListLatestPublicTripsRow, error) {
+	rows, err := q.db.Query(ctx, listLatestPublicTrips, arg.Before, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLatestPublicTripsRow{}
+	for rows.Next() {
+		var i ListLatestPublicTripsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.CoverImage,
+			&i.ChangedAt,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerEmail,
+			&i.OwnerStatus,
+			&i.OwnerIsModerator,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listModerationActions = `-- name: ListModerationActions :many
 SELECT id, user_id, moderator_id, action, reason, note, report_id, created_at FROM moderation_actions WHERE user_id = $1 ORDER BY created_at DESC
 `

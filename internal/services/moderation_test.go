@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -710,5 +711,187 @@ func TestUnsaveRestrictedOwnerTrip(t *testing.T) {
 	}
 	if l, _ := e.q.IsLiked(e.ctx, models.IsLikedParams{UserID: c, TripID: ta}); l {
 		t.Fatal("like remains")
+	}
+}
+
+// ---- Latest public ----
+
+func (e *pubEnv) comment(trip, author uuid.UUID, body string) uuid.UUID {
+	e.t.Helper()
+	cm, err := e.q.InsertComment(e.ctx, models.InsertCommentParams{TripID: trip, AuthorID: author, Body: body})
+	if err != nil {
+		e.t.Fatalf("insert comment: %v", err)
+	}
+	return cm.ID
+}
+
+func (e *pubEnv) setTripTime(id uuid.UUID, ts time.Time) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(e.ctx, "UPDATE trips SET updated_at=$2 WHERE id=$1", id, ts); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func tripIndex(l *types.ModLatest, id uuid.UUID) int {
+	for i, it := range l.Trips {
+		if it.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func commentIndex(l *types.ModLatest, id uuid.UUID) int {
+	for i, it := range l.Comments {
+		if it.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestLatestPublic(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	owner := e.user("Olive")
+	commenter := e.user("Cara")
+	pub1 := e.trip(owner, "Pub one", nil, nil)
+	e.publish(pub1, false)
+	pub2 := e.trip(owner, "Pub two", nil, nil)
+	e.publish(pub2, false)
+	priv := e.trip(owner, "Private", nil, nil)
+	c1 := e.comment(pub1, commenter, "on public")
+	cPriv := e.comment(priv, commenter, "on private")
+	now := time.Now()
+	e.setTripTime(pub1, now.Add(-2*time.Minute))
+	e.setTripTime(pub2, now.Add(-1*time.Minute))
+
+	l, err := svc.Latest(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i1, i2 := tripIndex(l, pub1), tripIndex(l, pub2)
+	if i1 < 0 || i2 < 0 || i2 > i1 {
+		t.Fatalf("trip order pub1=%d pub2=%d", i1, i2)
+	}
+	if tripIndex(l, priv) >= 0 {
+		t.Fatal("private trip listed")
+	}
+	if got := l.Trips[i1]; got.Title != "Pub one" || got.Owner.ID != owner || got.Owner.Name != "Olive" || got.Owner.Status != "active" {
+		t.Fatalf("trip item %+v", got)
+	}
+	ci := commentIndex(l, c1)
+	if ci < 0 {
+		t.Fatal("public comment missing")
+	}
+	if commentIndex(l, cPriv) >= 0 {
+		t.Fatal("comment on private trip listed")
+	}
+	if got := l.Comments[ci]; got.Body != "on public" || got.TripID != pub1 || got.TripTitle != "Pub one" || got.Author.Name != "Cara" {
+		t.Fatalf("comment item %+v", got)
+	}
+}
+
+func TestLatestPublicShowsEdits(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	owner := e.user("Olive")
+	trip := e.trip(owner, "T", nil, nil)
+	e.publish(trip, false)
+	a := e.comment(trip, owner, "A")
+	b := e.comment(trip, owner, "B")
+	old := time.Now().Add(-time.Hour)
+	if _, err := e.pool.Exec(e.ctx, "UPDATE comments SET created_at=$2 WHERE id=$1", a, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(e.ctx, "UPDATE comments SET created_at=$2 WHERE id=$1", b, old.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	l, err := svc.Latest(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if commentIndex(l, b) > commentIndex(l, a) {
+		t.Fatal("expected B before A before edit")
+	}
+	if _, err := e.pool.Exec(e.ctx, "UPDATE comments SET edited_at=now() WHERE id=$1", a); err != nil {
+		t.Fatal(err)
+	}
+	l, err = svc.Latest(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ia, ib := commentIndex(l, a), commentIndex(l, b)
+	if ia < 0 || ib < 0 || ia > ib {
+		t.Fatalf("edited A should come first: a=%d b=%d", ia, ib)
+	}
+}
+
+func TestLatestPublicPaging(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	owner := e.user("Olive")
+	base := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	ids := map[uuid.UUID]bool{}
+	for i := 0; i < 31; i++ {
+		id := e.trip(owner, "Page", nil, nil)
+		e.publish(id, false)
+		e.setTripTime(id, base.Add(time.Duration(i)*time.Minute))
+		ids[id] = true
+	}
+	cursor := base.Add(time.Hour) // above all of ours
+	first, err := svc.Latest(e.ctx, &cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Trips) != 30 {
+		t.Fatalf("first page = %d", len(first.Trips))
+	}
+	for _, it := range first.Trips {
+		if !ids[it.ID] {
+			t.Skip("shared DB has other rows in the window")
+		}
+	}
+	next := first.Trips[29].ChangedAt
+	second, err := svc.Latest(e.ctx, &next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, it := range second.Trips {
+		if ids[it.ID] {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("second page has %d of ours, want 1", n)
+	}
+}
+
+func TestLatestPublicIncludesRestricted(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	owner := e.user("Olive")
+	mod := e.user("Mod")
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET is_moderator = true WHERE id=$1", mod); err != nil {
+		t.Fatal(err)
+	}
+	trip := e.trip(owner, "Hidden from public", nil, nil)
+	e.publish(trip, false)
+	cm := e.comment(trip, owner, "hello")
+	if err := svc.Suspend(e.ctx, mod, owner, types.RestrictInput{Reason: "spam"}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := svc.Latest(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := tripIndex(l, trip)
+	if i < 0 || l.Trips[i].Owner.Status != "suspended" {
+		t.Fatalf("restricted owner's trip: idx=%d", i)
+	}
+	j := commentIndex(l, cm)
+	if j < 0 || l.Comments[j].Author.Status != "suspended" {
+		t.Fatalf("restricted author's comment: idx=%d", j)
 	}
 }

@@ -20,7 +20,7 @@ FROM saved_trips s
 JOIN trips t ON t.id = s.trip_id
 JOIN users u ON u.id = t.owner_id
 LEFT JOIN trip_destinations d ON d.trip_id = t.id
-WHERE s.user_id = $1 AND t.is_public = true
+WHERE s.user_id = $1 AND t.is_public = true AND u.account_status = 'active'
 GROUP BY t.id, u.name, s.created_at
 ORDER BY s.created_at DESC
 `

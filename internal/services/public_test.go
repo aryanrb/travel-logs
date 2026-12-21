@@ -343,3 +343,40 @@ func TestPublicCopy(t *testing.T) {
 		t.Fatalf("external payers must not be copied: %d", len(xp))
 	}
 }
+
+// Explore cards count comments, replies included, by active authors only.
+func TestExploreCommentCount(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewPublicService()
+
+	owner, a, b := e.user("owner"), e.user("a"), e.user("b")
+	trip := e.trip(owner, "Chatty Trip", nil, nil)
+	e.publish(trip, false)
+	first := e.comment(trip, a, "nice")
+	e.comment(trip, b, "agreed")
+	if _, err := e.q.InsertComment(e.ctx, models.InsertCommentParams{TripID: trip, AuthorID: owner, ParentID: &first, Body: "thanks"}); err != nil {
+		t.Fatalf("reply: %v", err)
+	}
+
+	count := func() int64 {
+		t.Helper()
+		res, err := svc.ListTrips(e.ctx, types.ExploreParams{}, nil)
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		for _, it := range res.Trips {
+			if it.Trip.ID == trip {
+				return it.Comments
+			}
+		}
+		t.Fatalf("trip not on explore")
+		return 0
+	}
+	if got := count(); got != 3 {
+		t.Fatalf("comments = %d, want 3", got)
+	}
+	e.suspend(e.makeMod("mod"), b, nil)
+	if got := count(); got != 2 {
+		t.Fatalf("after suspending a commenter, comments = %d, want 2", got)
+	}
+}

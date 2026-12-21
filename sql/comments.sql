@@ -20,6 +20,7 @@ SELECT c.id, c.trip_id, c.author_id, c.parent_id, c.body, c.created_at, c.edited
 FROM comments c
 JOIN users u ON u.id = c.author_id
 WHERE c.trip_id = @trip_id
+  AND u.account_status = 'active'
   AND c.author_id <> ALL (@blocked::uuid[])
   AND (sqlc.narg(after)::timestamptz IS NULL OR c.created_at > sqlc.narg(after)::timestamptz)
 ORDER BY c.created_at, c.id

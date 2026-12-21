@@ -13,11 +13,13 @@ SELECT
     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.trip_id = t.id AND e.hide_from_public = false), 0)::bigint AS total_spent,
     (1 + (SELECT COUNT(*) FROM trip_participants p WHERE p.trip_id = t.id AND p.status = 'accepted' AND p.role = 'collaborator'))::int AS travellers,
     (SELECT COUNT(*) FROM saved_trips s WHERE s.trip_id = t.id)::int AS saves_count,
-    (SELECT COUNT(*) FROM trip_likes l WHERE l.trip_id = t.id)::int AS likes_count
+    (SELECT COUNT(*) FROM trip_likes l WHERE l.trip_id = t.id)::int AS likes_count,
+    (SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id = c.author_id
+      WHERE c.trip_id = t.id AND cu.account_status = 'active')::int AS comments_count
 FROM trips t
 JOIN users u ON u.id = t.owner_id
 LEFT JOIN trip_destinations d ON d.trip_id = t.id
-WHERE t.is_public = true
+WHERE t.is_public = true AND u.account_status = 'active'
   AND (
     sqlc.arg(q)::text = ''
     OR t.title ILIKE '%' || sqlc.arg(q)::text || '%'
@@ -38,7 +40,7 @@ ORDER BY t.created_at DESC;
 SELECT sqlc.embed(t), u.name AS owner_name
 FROM trips t
 JOIN users u ON u.id = t.owner_id
-WHERE t.id = @id AND t.is_public = true;
+WHERE t.id = @id AND t.is_public = true AND u.account_status = 'active';
 
 -- name: ListPublicPeople :many
 -- Owner is prepended in Go; this returns accepted collaborators only (no

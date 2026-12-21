@@ -15,7 +15,7 @@ const getPublicTrip = `-- name: GetPublicTrip :one
 SELECT t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, u.name AS owner_name
 FROM trips t
 JOIN users u ON u.id = t.owner_id
-WHERE t.id = $1 AND t.is_public = true
+WHERE t.id = $1 AND t.is_public = true AND u.account_status = 'active'
 `
 
 type GetPublicTripRow struct {
@@ -96,11 +96,13 @@ SELECT
     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.trip_id = t.id AND e.hide_from_public = false), 0)::bigint AS total_spent,
     (1 + (SELECT COUNT(*) FROM trip_participants p WHERE p.trip_id = t.id AND p.status = 'accepted' AND p.role = 'collaborator'))::int AS travellers,
     (SELECT COUNT(*) FROM saved_trips s WHERE s.trip_id = t.id)::int AS saves_count,
-    (SELECT COUNT(*) FROM trip_likes l WHERE l.trip_id = t.id)::int AS likes_count
+    (SELECT COUNT(*) FROM trip_likes l WHERE l.trip_id = t.id)::int AS likes_count,
+    (SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id = c.author_id
+      WHERE c.trip_id = t.id AND cu.account_status = 'active')::int AS comments_count
 FROM trips t
 JOIN users u ON u.id = t.owner_id
 LEFT JOIN trip_destinations d ON d.trip_id = t.id
-WHERE t.is_public = true
+WHERE t.is_public = true AND u.account_status = 'active'
   AND (
     $1::text = ''
     OR t.title ILIKE '%' || $1::text || '%'
@@ -129,6 +131,7 @@ type ListPublicTripsForExploreRow struct {
 	Travellers       int32    `db:"travellers" json:"travellers"`
 	SavesCount       int32    `db:"saves_count" json:"saves_count"`
 	LikesCount       int32    `db:"likes_count" json:"likes_count"`
+	CommentsCount    int32    `db:"comments_count" json:"comments_count"`
 }
 
 // Public discovery with the aggregates the explore endpoint needs. q matches
@@ -173,6 +176,7 @@ func (q *Queries) ListPublicTripsForExplore(ctx context.Context, arg ListPublicT
 			&i.Travellers,
 			&i.SavesCount,
 			&i.LikesCount,
+			&i.CommentsCount,
 		); err != nil {
 			return nil, err
 		}

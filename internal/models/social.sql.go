@@ -105,7 +105,8 @@ func (q *Queries) CountFriends(ctx context.Context, userID uuid.UUID) (int32, er
 }
 
 const countPublicTripsByOwner = `-- name: CountPublicTripsByOwner :one
-SELECT COUNT(*)::int FROM trips WHERE owner_id = $1 AND is_public = true
+SELECT COUNT(*)::int FROM trips t JOIN users u ON u.id = t.owner_id
+WHERE t.owner_id = $1 AND t.is_public = true AND u.account_status = 'active'
 `
 
 func (q *Queries) CountPublicTripsByOwner(ctx context.Context, ownerID uuid.UUID) (int32, error) {
@@ -250,7 +251,7 @@ const insertReport = `-- name: InsertReport :one
 
 INSERT INTO reports (reporter_id, subject_type, subject_id, reason, details)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, reporter_id, subject_type, subject_id, reason, details, status, created_at
+RETURNING id, reporter_id, subject_type, subject_id, reason, details, status, created_at, handled_by, handled_at
 `
 
 type InsertReportParams struct {
@@ -280,6 +281,8 @@ func (q *Queries) InsertReport(ctx context.Context, arg InsertReportParams) (Rep
 		&i.Details,
 		&i.Status,
 		&i.CreatedAt,
+		&i.HandledBy,
+		&i.HandledAt,
 	)
 	return i, err
 }
@@ -465,11 +468,13 @@ SELECT
     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.trip_id = t.id AND e.hide_from_public = false), 0)::bigint AS total_spent,
     (1 + (SELECT COUNT(*) FROM trip_participants p WHERE p.trip_id = t.id AND p.status = 'accepted' AND p.role = 'collaborator'))::int AS travellers,
     (SELECT COUNT(*) FROM saved_trips s WHERE s.trip_id = t.id)::int AS saves_count,
-    (SELECT COUNT(*) FROM trip_likes l WHERE l.trip_id = t.id)::int AS likes_count
+    (SELECT COUNT(*) FROM trip_likes l WHERE l.trip_id = t.id)::int AS likes_count,
+    (SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id = c.author_id
+      WHERE c.trip_id = t.id AND cu.account_status = 'active')::int AS comments_count
 FROM trips t
 JOIN users u ON u.id = t.owner_id
 LEFT JOIN trip_destinations d ON d.trip_id = t.id
-WHERE t.is_public = true AND t.owner_id = $1
+WHERE t.is_public = true AND t.owner_id = $1 AND u.account_status = 'active'
 GROUP BY t.id, u.name
 ORDER BY t.created_at DESC
 `
@@ -482,6 +487,7 @@ type ListPublicTripsByOwnerRow struct {
 	Travellers       int32    `db:"travellers" json:"travellers"`
 	SavesCount       int32    `db:"saves_count" json:"saves_count"`
 	LikesCount       int32    `db:"likes_count" json:"likes_count"`
+	CommentsCount    int32    `db:"comments_count" json:"comments_count"`
 }
 
 // ─── Profile: owner's public trips (explore row shape) ────────────────────────
@@ -520,6 +526,7 @@ func (q *Queries) ListPublicTripsByOwner(ctx context.Context, ownerID uuid.UUID)
 			&i.Travellers,
 			&i.SavesCount,
 			&i.LikesCount,
+			&i.CommentsCount,
 		); err != nil {
 			return nil, err
 		}

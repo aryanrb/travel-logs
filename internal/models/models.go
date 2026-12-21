@@ -11,6 +11,17 @@ import (
 	"github.com/google/uuid"
 )
 
+type Appeal struct {
+	ID           uuid.UUID  `db:"id" json:"id"`
+	UserID       uuid.UUID  `db:"user_id" json:"user_id"`
+	Body         string     `db:"body" json:"body"`
+	Status       string     `db:"status" json:"status"`
+	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
+	HandledBy    *uuid.UUID `db:"handled_by" json:"handled_by"`
+	HandledAt    *time.Time `db:"handled_at" json:"handled_at"`
+	ResponseNote *string    `db:"response_note" json:"response_note"`
+}
+
 type Block struct {
 	BlockerID uuid.UUID `db:"blocker_id" json:"blocker_id"`
 	BlockedID uuid.UUID `db:"blocked_id" json:"blocked_id"`
@@ -95,6 +106,17 @@ type InviteLink struct {
 	UpdatedAt time.Time  `db:"updated_at" json:"updated_at"`
 }
 
+type ModerationAction struct {
+	ID          uuid.UUID  `db:"id" json:"id"`
+	UserID      uuid.UUID  `db:"user_id" json:"user_id"`
+	ModeratorID *uuid.UUID `db:"moderator_id" json:"moderator_id"`
+	Action      string     `db:"action" json:"action"`
+	Reason      *string    `db:"reason" json:"reason"`
+	Note        *string    `db:"note" json:"note"`
+	ReportID    *uuid.UUID `db:"report_id" json:"report_id"`
+	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
+}
+
 type Notification struct {
 	ID         uuid.UUID  `db:"id" json:"id"`
 	UserID     uuid.UUID  `db:"user_id" json:"user_id"`
@@ -120,14 +142,16 @@ type Photo struct {
 }
 
 type Report struct {
-	ID          uuid.UUID `db:"id" json:"id"`
-	ReporterID  uuid.UUID `db:"reporter_id" json:"reporter_id"`
-	SubjectType string    `db:"subject_type" json:"subject_type"`
-	SubjectID   uuid.UUID `db:"subject_id" json:"subject_id"`
-	Reason      string    `db:"reason" json:"reason"`
-	Details     *string   `db:"details" json:"details"`
-	Status      string    `db:"status" json:"status"`
-	CreatedAt   time.Time `db:"created_at" json:"created_at"`
+	ID          uuid.UUID  `db:"id" json:"id"`
+	ReporterID  uuid.UUID  `db:"reporter_id" json:"reporter_id"`
+	SubjectType string     `db:"subject_type" json:"subject_type"`
+	SubjectID   uuid.UUID  `db:"subject_id" json:"subject_id"`
+	Reason      string     `db:"reason" json:"reason"`
+	Details     *string    `db:"details" json:"details"`
+	Status      string     `db:"status" json:"status"`
+	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
+	HandledBy   *uuid.UUID `db:"handled_by" json:"handled_by"`
+	HandledAt   *time.Time `db:"handled_at" json:"handled_at"`
 }
 
 type Rsvp struct {
@@ -299,11 +323,18 @@ type TripPool struct {
 }
 
 type User struct {
-	ID           uuid.UUID `db:"id" json:"id"`
-	Email        string    `db:"email" json:"email"`
-	PasswordHash string    `db:"password_hash" json:"password_hash"`
-	Name         string    `db:"name" json:"name"`
-	PhotoUrl     *string   `db:"photo_url" json:"photo_url"`
-	CreatedAt    time.Time `db:"created_at" json:"created_at"`
-	Bio          *string   `db:"bio" json:"bio"`
+	ID                  uuid.UUID  `db:"id" json:"id"`
+	Email               string     `db:"email" json:"email"`
+	PasswordHash        string     `db:"password_hash" json:"password_hash"`
+	Name                string     `db:"name" json:"name"`
+	PhotoUrl            *string    `db:"photo_url" json:"photo_url"`
+	CreatedAt           time.Time  `db:"created_at" json:"created_at"`
+	Bio                 *string    `db:"bio" json:"bio"`
+	IsModerator         bool       `db:"is_moderator" json:"is_moderator"`
+	AccountStatus       string     `db:"account_status" json:"account_status"`
+	RestrictedAt        *time.Time `db:"restricted_at" json:"restricted_at"`
+	RestrictedBy        *uuid.UUID `db:"restricted_by" json:"restricted_by"`
+	RestrictionReason   *string    `db:"restriction_reason" json:"restriction_reason"`
+	RestrictionNote     *string    `db:"restriction_note" json:"restriction_note"`
+	RestrictionReportID *uuid.UUID `db:"restriction_report_id" json:"restriction_report_id"`
 }

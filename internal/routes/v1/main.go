@@ -5,7 +5,22 @@ import (
 
 	"travel-service/internal/auth"
 	handlers "travel-service/internal/handler"
+	service "travel-service/internal/services"
 )
+
+// Prefix is the path the v1 group is mounted at. c.Path() includes it, so the
+// suspended-user allowlist keys must too.
+const Prefix = "/v1"
+
+// suspendedWrites are the only non-GET/HEAD routes a suspended user may call,
+// keyed "METHOD " + the full route template. Keep in step with the routes below.
+var suspendedWrites = map[string]bool{
+	"POST " + Prefix + "/trips/:id/settlements":              true,
+	"POST " + Prefix + "/trips/:id/settlements/:sid/confirm": true,
+	"DELETE " + Prefix + "/trips/:id/settlements/:sid":       true,
+	"POST " + Prefix + "/me/notifications/read":              true,
+	"POST " + Prefix + "/me/appeal":                          true,
+}
 
 // Load mounts all v1 routes. Auth (register/login) is public; everything else
 // sits behind the JWT middleware. Trip-scoped permission checks happen in the
@@ -27,6 +42,7 @@ func Load(router *echo.Group) {
 	cmt := handlers.NewCommentHandler()
 	nh := handlers.NewNotificationHandler()
 	chat := handlers.NewChatHandler()
+	mod := handlers.NewModerationHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	router.POST("/auth/register", ah.Register)
@@ -39,7 +55,8 @@ func Load(router *echo.Group) {
 	router.GET("/public/trips/:id/comments", cmt.List) // auth optional
 
 	// Authenticated
-	p := router.Group("", auth.Middleware)
+	users := service.NewUserService()
+	p := router.Group("", auth.Middleware, auth.RequireActiveUser(users.Status, suspendedWrites))
 	p.PUT("/join/:token/rsvp", rsvp.Reply)
 	p.POST("/public/trips/:id/comments", cmt.Create)
 	p.PUT("/comments/:id", cmt.Update)
@@ -60,6 +77,7 @@ func Load(router *echo.Group) {
 	p.POST("/me/notifications/read", nh.MarkRead)
 	p.GET("/me", ah.Me)
 	p.PUT("/me", ah.UpdateProfile)
+	p.POST("/me/appeal", mod.Appeal)
 	p.POST("/invites/accept", ph.Accept)
 	p.POST("/invites/decline", ph.Decline)
 	p.GET("/me/invites", ph.MyInvites)
@@ -69,6 +87,21 @@ func Load(router *echo.Group) {
 	p.DELETE("/public/trips/:id/save", pub.Unsave)
 	p.POST("/public/trips/:id/like", pub.Like)
 	p.DELETE("/public/trips/:id/like", pub.Unlike)
+
+	// Moderators only (is_moderator is switched on by hand in the database)
+	m := p.Group("/mod", auth.RequireModerator(users.Status))
+	m.GET("/reports", mod.Reports)
+	m.POST("/reports/:id/resolve", mod.Resolve)
+	m.GET("/latest", mod.Latest)
+	m.POST("/trips/:id/unpublish", mod.UnpublishTrip)
+	m.DELETE("/comments/:id", mod.DeleteComment)
+	m.POST("/users/:id/suspend", mod.Suspend)
+	m.DELETE("/users/:id/suspend", mod.Lift)
+	m.POST("/users/:id/ban", mod.Ban)
+	m.DELETE("/users/:id/ban", mod.Unban)
+	m.GET("/users/:id/history", mod.History)
+	m.GET("/appeals", mod.Appeals)
+	m.POST("/appeals/:id/reject", mod.RejectAppeal)
 
 	t := p.Group("/trips")
 	t.POST("", th.Create)

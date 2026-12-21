@@ -191,6 +191,7 @@ func (s *PublicService) ListTrips(ctx context.Context, p types.ExploreParams, vi
 			CostPerPerson: cpp,
 			Likes:         int64(r.LikesCount),
 			Saves:         int64(r.SavesCount),
+			Comments:      int64(r.CommentsCount),
 		}
 		if cpp != nil && p.Currency != "" && !strings.EqualFold(p.Currency, t.Currency) {
 			if conv, ok := rates.convert(*cpp, t.Currency, p.Currency); ok {
@@ -261,9 +262,7 @@ func (s *PublicService) Like(ctx context.Context, tripID, userID uuid.UUID) erro
 }
 
 func (s *PublicService) Unlike(ctx context.Context, tripID, userID uuid.UUID) error {
-	if err := s.ensurePublic(ctx, tripID); err != nil {
-		return err
-	}
+	// no public check: removing your own row must work even if the trip is now hidden
 	return apperror.FromDBOrNil(s.q.Unlike(ctx, models.UnlikeParams{UserID: userID, TripID: tripID}))
 }
 
@@ -654,9 +653,7 @@ func (s *PublicService) Save(ctx context.Context, tripID, userID uuid.UUID) erro
 }
 
 func (s *PublicService) Unsave(ctx context.Context, tripID, userID uuid.UUID) error {
-	if err := s.ensurePublic(ctx, tripID); err != nil {
-		return err
-	}
+	// no public check: removing your own row must work even if the trip is now hidden
 	return apperror.FromDBOrNil(s.q.UnsaveTrip(ctx, models.UnsaveTripParams{UserID: userID, TripID: tripID}))
 }
 

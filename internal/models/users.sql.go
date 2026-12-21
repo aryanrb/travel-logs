@@ -12,7 +12,7 @@ import (
 )
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, name, photo_url, created_at, bio FROM users WHERE email = $1
+SELECT id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -26,12 +26,19 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.PhotoUrl,
 		&i.CreatedAt,
 		&i.Bio,
+		&i.IsModerator,
+		&i.AccountStatus,
+		&i.RestrictedAt,
+		&i.RestrictedBy,
+		&i.RestrictionReason,
+		&i.RestrictionNote,
+		&i.RestrictionReportID,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, name, photo_url, created_at, bio FROM users WHERE id = $1
+SELECT id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -45,6 +52,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.PhotoUrl,
 		&i.CreatedAt,
 		&i.Bio,
+		&i.IsModerator,
+		&i.AccountStatus,
+		&i.RestrictedAt,
+		&i.RestrictedBy,
+		&i.RestrictionReason,
+		&i.RestrictionNote,
+		&i.RestrictionReportID,
 	)
 	return i, err
 }
@@ -88,7 +102,7 @@ func (q *Queries) GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetUser
 const insertUser = `-- name: InsertUser :one
 INSERT INTO users (email, password_hash, name)
 VALUES ($1, $2, $3)
-RETURNING id, email, password_hash, name, photo_url, created_at, bio
+RETURNING id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id
 `
 
 type InsertUserParams struct {
@@ -108,6 +122,13 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (User, e
 		&i.PhotoUrl,
 		&i.CreatedAt,
 		&i.Bio,
+		&i.IsModerator,
+		&i.AccountStatus,
+		&i.RestrictedAt,
+		&i.RestrictedBy,
+		&i.RestrictionReason,
+		&i.RestrictionNote,
+		&i.RestrictionReportID,
 	)
 	return i, err
 }
@@ -197,7 +218,7 @@ const upsertGoogleUser = `-- name: UpsertGoogleUser :one
 INSERT INTO users (email, password_hash, name, photo_url)
 VALUES ($1, '', $2, $3)
 ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-RETURNING id, email, password_hash, name, photo_url, created_at, bio
+RETURNING id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id
 `
 
 type UpsertGoogleUserParams struct {
@@ -220,6 +241,13 @@ func (q *Queries) UpsertGoogleUser(ctx context.Context, arg UpsertGoogleUserPara
 		&i.PhotoUrl,
 		&i.CreatedAt,
 		&i.Bio,
+		&i.IsModerator,
+		&i.AccountStatus,
+		&i.RestrictedAt,
+		&i.RestrictedBy,
+		&i.RestrictionReason,
+		&i.RestrictionNote,
+		&i.RestrictionReportID,
 	)
 	return i, err
 }

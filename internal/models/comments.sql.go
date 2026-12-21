@@ -80,6 +80,7 @@ SELECT c.id, c.trip_id, c.author_id, c.parent_id, c.body, c.created_at, c.edited
 FROM comments c
 JOIN users u ON u.id = c.author_id
 WHERE c.trip_id = $1
+  AND u.account_status = 'active'
   AND c.author_id <> ALL ($2::uuid[])
   AND ($3::timestamptz IS NULL OR c.created_at > $3::timestamptz)
 ORDER BY c.created_at, c.id

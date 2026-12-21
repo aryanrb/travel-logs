@@ -82,6 +82,9 @@ type PublicUser struct {
 	Email    string    `json:"email"`
 	PhotoURL *string   `json:"photo_url"`
 	Bio      *string   `json:"bio"`
+	// Set only by GET /me.
+	IsModerator *bool        `json:"is_moderator,omitempty"`
+	Restriction *Restriction `json:"restriction,omitempty"`
 }
 
 type AuthResponse struct {
@@ -381,6 +384,8 @@ type PublicTripListItem struct {
 	LikedByMe bool  `json:"liked_by_me"`
 	Saves     int64 `json:"saves"`
 	SavedByMe bool  `json:"saved_by_me"`
+	// Comments counts replies too, and only comments by active accounts.
+	Comments int64 `json:"comments"`
 }
 
 type ConvertedCost struct {
@@ -799,4 +804,121 @@ type ChatPostInput struct {
 
 type ChatReadInput struct {
 	Seq int64 `json:"seq"`
+}
+
+type ModPerson struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Email       string    `json:"email"`
+	Status      string    `json:"status"`
+	IsModerator bool      `json:"is_moderator"`
+}
+
+type ModSubject struct {
+	Title    *string    `json:"title"`
+	IsPublic *bool      `json:"is_public"`
+	Body     *string    `json:"body"`
+	TripID   *uuid.UUID `json:"trip_id"`
+	Person   *ModPerson `json:"person"`
+}
+
+type ModReport struct {
+	ID          uuid.UUID   `json:"id"`
+	SubjectType string      `json:"subject_type"`
+	SubjectID   uuid.UUID   `json:"subject_id"`
+	Reason      string      `json:"reason"`
+	Details     *string     `json:"details"`
+	Status      string      `json:"status"`
+	CreatedAt   time.Time   `json:"created_at"`
+	Reporter    ModPerson   `json:"reporter"`
+	Subject     *ModSubject `json:"subject"`
+	HandledBy   *ModPerson  `json:"handled_by"`
+	HandledAt   *time.Time  `json:"handled_at"`
+}
+
+type ResolveReportInput struct {
+	Status string `json:"status"`
+}
+
+type RestrictInput struct {
+	Reason   string     `json:"reason"`
+	Note     *string    `json:"note"`
+	ReportID *uuid.UUID `json:"report_id"`
+}
+
+type ModAction struct {
+	ID        uuid.UUID  `json:"id"`
+	Action    string     `json:"action"`
+	Reason    *string    `json:"reason"`
+	Note      *string    `json:"note"`
+	ReportID  *uuid.UUID `json:"report_id"`
+	Moderator *ModPerson `json:"moderator"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+type ModTripItem struct {
+	ID          uuid.UUID `json:"id"`
+	Title       string    `json:"title"`
+	Description *string   `json:"description"`
+	CoverImage  *string   `json:"cover_image"`
+	Owner       ModPerson `json:"owner"`
+	ChangedAt   time.Time `json:"changed_at"`
+}
+
+type ModCommentItem struct {
+	ID        uuid.UUID `json:"id"`
+	Body      string    `json:"body"`
+	TripID    uuid.UUID `json:"trip_id"`
+	TripTitle string    `json:"trip_title"`
+	Author    ModPerson `json:"author"`
+	ChangedAt time.Time `json:"changed_at"`
+}
+
+type ModLatest struct {
+	Trips    []ModTripItem    `json:"trips"`
+	Comments []ModCommentItem `json:"comments"`
+}
+
+type AppealInput struct {
+	Body string `json:"body"`
+}
+
+type RejectAppealInput struct {
+	Note string `json:"note"`
+}
+
+type MyAppeal struct {
+	Status       string     `json:"status"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ResponseNote *string    `json:"response_note"`
+	HandledAt    *time.Time `json:"handled_at"`
+}
+
+type RestrictionSubject struct {
+	Type   string     `json:"type"`
+	ID     uuid.UUID  `json:"id"`
+	TripID *uuid.UUID `json:"trip_id"`
+	Title  *string    `json:"title"`
+	Body   *string    `json:"body"`
+}
+
+type Restriction struct {
+	Status      string              `json:"status"`
+	Reason      string              `json:"reason"`
+	Note        *string             `json:"note"`
+	Since       time.Time           `json:"since"`
+	Subject     *RestrictionSubject `json:"subject"`
+	Appeal      *MyAppeal           `json:"appeal"`
+	CanAppeal   bool                `json:"can_appeal"`
+	CanAppealAt *time.Time          `json:"can_appeal_at"`
+}
+
+type ModAppeal struct {
+	ID        uuid.UUID   `json:"id"`
+	User      ModPerson   `json:"user"`
+	Body      string      `json:"body"`
+	CreatedAt time.Time   `json:"created_at"`
+	Reason    *string     `json:"reason"`
+	Note      *string     `json:"note"`
+	History   []ModAction `json:"history"`
 }

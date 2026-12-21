@@ -60,7 +60,7 @@ func main() {
 	}))
 
 	e.GET("/", func(c echo.Context) error { return c.JSON(200, "Up and Running") })
-	v1.Load(e.Group("/v1"))
+	v1.Load(e.Group(v1.Prefix))
 	e.RouteNotFound("/*", func(c echo.Context) error { return c.JSON(http.StatusNotFound, "Route Not Found") })
 
 	go func() {

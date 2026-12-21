@@ -42,6 +42,10 @@ func (s *SocialService) Profile(ctx context.Context, targetID uuid.UUID, viewerI
 		return nil, apperror.FromDB(err)
 	}
 
+	if target.AccountStatus != "active" {
+		return nil, apperror.NotFound("profile not found") // suspended or banned → hidden from everyone
+	}
+
 	self := viewerID != nil && *viewerID == targetID
 	var viewerBlockedTarget bool
 	if viewerID != nil && !self {
@@ -71,6 +75,7 @@ func (s *SocialService) Profile(ctx context.Context, targetID uuid.UUID, viewerI
 				CostPerPerson: costPerPerson(r.Trip.ShowCostsPublic, r.TotalSpent, r.Travellers),
 				Likes:         int64(r.LikesCount),
 				Saves:         int64(r.SavesCount),
+				Comments:      int64(r.CommentsCount),
 			}
 		}
 		if err := decorateViewerFlags(ctx, s.q, trips, viewerID); err != nil {

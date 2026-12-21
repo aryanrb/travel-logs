@@ -38,7 +38,7 @@ the contract for the frontend.
 | POST | `/v1/auth/register` | public | Create account. Body `{email, password, name}` (password ≥ 8). Returns `{token, user}`. |
 | POST | `/v1/auth/login` | public | Log in. Body `{email, password}`. Returns `{token, user}`. |
 | POST | `/v1/auth/google` | public | Google sign-in/up. Body `{id_token}` (ID token from the Google Sign-In SDK). Verified against `GOOGLE_CLIENT_ID`; existing email logs in, new email signs up. Returns `{token, user}`. |
-| GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio}`. |
+| GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio, is_moderator}`, plus `restriction` `{status, reason, note, since, subject, appeal, can_appeal, can_appeal_at}` while suspended or banned (omitted when active). Only `/me` returns these two fields. |
 | PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is a partial update: an omitted `photo_url` or `bio` is left as it is.) |
 
 `user` object: `{ id, name, email, photo_url, bio }`.
@@ -496,10 +496,11 @@ conversion and sorting happen on the server so paging stays correct.
 | `limit`, `cursor` | Paging (default `limit` 20, max 100). Response `next_cursor` is absent on the last page; pass it back as `cursor`. |
 
 Each list item: `{ trip, destinations: [name], owner_name, cost_per_person,
-cost_per_person_converted?, likes, liked_by_me, saves, saved_by_me }`.
+cost_per_person_converted?, likes, liked_by_me, saves, saved_by_me, comments }`.
 - `cost_per_person`: total spent ÷ travellers (minor units of the trip currency), or `null` when the owner keeps costs private.
 - `cost_per_person_converted`: `{amount, currency}`, only when a different `currency` was requested (approximate; label it "≈").
 - `likes`/`liked_by_me`/`saves`/`saved_by_me`: see Likes & saves.
+- `comments`: comments on the trip, replies included, by active accounts only (also on profile trip lists).
 
 Public trip objects carry `owner_id` (list items and detail) so the web app can
 link owner names to `/u/<owner_id>`. Public trips and destinations carry
@@ -582,3 +583,23 @@ Coordinates stay null until resolved; lookups are cached and rate-limited to
   moderation remain Phase 2.
 - Trip delete is a **hard delete** (cascades). Archive is separate (`archived_at`).
 - Photo/receipt storage is a **URL** the frontend provides; no upload endpoint yet.
+
+---
+
+## Moderation
+
+Moderators are users with `users.is_moderator` set by hand in the database. All `/v1/mod/*` routes need a moderator (otherwise **403** `Moderators only.`).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/v1/mod/reports?status=open\|closed` | moderator | Report queue. |
+| POST | `/v1/mod/reports/:id/resolve` | moderator | Body `{status:"dismissed"}`. |
+| GET | `/v1/mod/latest?before=<RFC3339>` | moderator | `{trips, comments}`: newest public trips and comments, 30 of each. Bad `before` -> **422**. |
+| POST | `/v1/mod/trips/:id/unpublish` | moderator | Makes the trip private; open reports about it become `actioned`. |
+| DELETE | `/v1/mod/comments/:id` | moderator | Deletes the comment; open reports about it become `actioned`. |
+| POST / DELETE | `/v1/mod/users/:id/suspend` | moderator | Suspend (body `{reason, note?, report_id?}`) / lift. |
+| POST / DELETE | `/v1/mod/users/:id/ban` | moderator | Ban (same body) / unban. |
+| GET | `/v1/mod/users/:id/history` | moderator | `[ModAction]`, newest first. |
+| GET | `/v1/mod/appeals` | moderator | Pending appeals `[ModAppeal]`. |
+| POST | `/v1/mod/appeals/:id/reject` | moderator | Body `{note}` (1-500 chars). |
+| POST | `/v1/me/appeal` | suspended user | Body `{body}` (1-2000 chars) -> 201. One of the few writes a suspended user may make. **422** if not suspended or too soon after a rejection, **409** if one is already pending. |

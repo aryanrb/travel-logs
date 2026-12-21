@@ -67,6 +67,44 @@ func (q *Queries) GetUserStatus(ctx context.Context, id uuid.UUID) (GetUserStatu
 	return i, err
 }
 
+const listClosedReports = `-- name: ListClosedReports :many
+SELECT id, reporter_id, subject_type, subject_id, reason, details, status, created_at, handled_by, handled_at FROM reports
+WHERE status <> 'open'
+ORDER BY COALESCE(handled_at, created_at) DESC
+LIMIT $1::int
+`
+
+func (q *Queries) ListClosedReports(ctx context.Context, lim int32) ([]Report, error) {
+	rows, err := q.db.Query(ctx, listClosedReports, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Report{}
+	for rows.Next() {
+		var i Report
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReporterID,
+			&i.SubjectType,
+			&i.SubjectID,
+			&i.Reason,
+			&i.Details,
+			&i.Status,
+			&i.CreatedAt,
+			&i.HandledBy,
+			&i.HandledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReports = `-- name: ListReports :many
 SELECT id, reporter_id, subject_type, subject_id, reason, details, status, created_at, handled_by, handled_at FROM reports
 WHERE status = $1::text

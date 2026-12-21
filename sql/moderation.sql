@@ -25,3 +25,9 @@ UPDATE trips SET is_public = false, updated_at = now() WHERE id = $1;
 
 -- name: SetUserSuspended :exec
 UPDATE users SET suspended_at = @suspended_at WHERE id = @id;
+
+-- name: ListClosedReports :many
+SELECT * FROM reports
+WHERE status <> 'open'
+ORDER BY COALESCE(handled_at, created_at) DESC
+LIMIT @lim::int;

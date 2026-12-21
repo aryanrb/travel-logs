@@ -128,6 +128,7 @@ type Querier interface {
 	ListChatBefore(ctx context.Context, arg ListChatBeforeParams) ([]ListChatBeforeRow, error)
 	// Newest first; the service puts them back in order.
 	ListChatLatest(ctx context.Context, arg ListChatLatestParams) ([]ListChatLatestRow, error)
+	ListClosedReports(ctx context.Context, lim int32) ([]Report, error)
 	// replies cascade
 	// Oldest first (replies interleaved by created_at; the client groups by parent_id),
 	// keyset-paged on the optional `after` cursor. Comments by @blocked ids are hidden.

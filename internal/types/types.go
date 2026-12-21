@@ -800,3 +800,37 @@ type ChatPostInput struct {
 type ChatReadInput struct {
 	Seq int64 `json:"seq"`
 }
+
+type ModPerson struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Email       string    `json:"email"`
+	Suspended   bool      `json:"suspended"`
+	IsModerator bool      `json:"is_moderator"`
+}
+
+type ModSubject struct {
+	Title    *string    `json:"title"`
+	IsPublic *bool      `json:"is_public"`
+	Body     *string    `json:"body"`
+	TripID   *uuid.UUID `json:"trip_id"`
+	Person   *ModPerson `json:"person"`
+}
+
+type ModReport struct {
+	ID          uuid.UUID   `json:"id"`
+	SubjectType string      `json:"subject_type"`
+	SubjectID   uuid.UUID   `json:"subject_id"`
+	Reason      string      `json:"reason"`
+	Details     *string     `json:"details"`
+	Status      string      `json:"status"`
+	CreatedAt   time.Time   `json:"created_at"`
+	Reporter    ModPerson   `json:"reporter"`
+	Subject     *ModSubject `json:"subject"`
+	HandledBy   *ModPerson  `json:"handled_by"`
+	HandledAt   *time.Time  `json:"handled_at"`
+}
+
+type ResolveReportInput struct {
+	Status string `json:"status"`
+}

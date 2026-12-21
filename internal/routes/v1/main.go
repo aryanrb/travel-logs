@@ -8,6 +8,20 @@ import (
 	service "travel-service/internal/services"
 )
 
+// Prefix is the path the v1 group is mounted at. c.Path() includes it, so the
+// suspended-user allowlist keys must too.
+const Prefix = "/v1"
+
+// suspendedWrites are the only non-GET/HEAD routes a suspended user may call,
+// keyed "METHOD " + the full route template. Keep in step with the routes below.
+var suspendedWrites = map[string]bool{
+	"POST " + Prefix + "/trips/:id/settlements":              true,
+	"POST " + Prefix + "/trips/:id/settlements/:sid/confirm": true,
+	"DELETE " + Prefix + "/trips/:id/settlements/:sid":       true,
+	"POST " + Prefix + "/me/notifications/read":              true,
+	"POST " + Prefix + "/me/appeal":                          true,
+}
+
 // Load mounts all v1 routes. Auth (register/login) is public; everything else
 // sits behind the JWT middleware. Trip-scoped permission checks happen in the
 // service layer, not here (core rule 7).
@@ -41,7 +55,7 @@ func Load(router *echo.Group) {
 
 	// Authenticated
 	users := service.NewUserService()
-	p := router.Group("", auth.Middleware, auth.RequireActiveUser(users.Status))
+	p := router.Group("", auth.Middleware, auth.RequireActiveUser(users.Status, suspendedWrites))
 	p.PUT("/join/:token/rsvp", rsvp.Reply)
 	p.POST("/public/trips/:id/comments", cmt.Create)
 	p.PUT("/comments/:id", cmt.Update)

@@ -29,7 +29,7 @@ func NewUserService() *UserService {
 	return &UserService{q: models.New(db.Client), db: db.Client, log: zap.L().Named("UserService")}
 }
 
-var errSuspended = apperror.Forbidden("This account has been suspended.")
+var errBanned = apperror.Forbidden("This account has been banned.")
 
 // Status reports whether a user is a moderator and their account status.
 // A missing user is treated as an invalid token subject.
@@ -117,8 +117,8 @@ func (s *UserService) Login(ctx context.Context, in types.LoginInput) (*types.Au
 	if !auth.CheckPassword(u.PasswordHash, in.Password) {
 		return nil, apperror.Unauthorized("invalid email or password")
 	}
-	if u.AccountStatus == "suspended" {
-		return nil, errSuspended
+	if u.AccountStatus == "banned" {
+		return nil, errBanned
 	}
 	return s.authResponse(u)
 }
@@ -146,8 +146,8 @@ func (s *UserService) LoginWithGoogle(ctx context.Context, in types.GoogleLoginI
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	if u.AccountStatus == "suspended" {
-		return nil, errSuspended
+	if u.AccountStatus == "banned" {
+		return nil, errBanned
 	}
 	return s.authResponse(u)
 }

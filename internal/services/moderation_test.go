@@ -14,73 +14,137 @@ import (
 	"travel-service/internal/types"
 )
 
-func TestLoginRefusesSuspended(t *testing.T) {
+func TestLoginRefusesBanned(t *testing.T) {
 	e := newPubEnv(t)
 	svc := NewUserService()
-	email := "susp-" + uuid.NewString() + "@test.local"
-	res, err := svc.Register(e.ctx, types.RegisterInput{Email: email, Password: "password123", Name: "Susp"})
+	email := "ban-" + uuid.NewString() + "@test.local"
+	res, err := svc.Register(e.ctx, types.RegisterInput{Email: email, Password: "password123", Name: "Ban"})
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	id := res.User.ID
 	e.users = append(e.users, id)
-
-	if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: "suspended", ID: id}); err != nil {
-		t.Fatal(err)
+	login := func() error {
+		_, err := svc.Login(e.ctx, types.LoginInput{Email: email, Password: "password123"})
+		return err
 	}
-	_, err = svc.Login(e.ctx, types.LoginInput{Email: email, Password: "password123"})
+	set := func(st string) {
+		if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: st, ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	set("banned")
+	err = login()
 	wantStatus(t, err, http.StatusForbidden)
-	if err.Error() != "This account has been suspended." {
+	if err.Error() != "This account has been banned." {
 		t.Fatalf("message = %q", err.Error())
 	}
-
-	if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: "active", ID: id}); err != nil {
-		t.Fatal(err)
+	set("suspended")
+	if err := login(); err != nil {
+		t.Fatalf("suspended login: %v", err)
 	}
-	if _, err := svc.Login(e.ctx, types.LoginInput{Email: email, Password: "password123"}); err != nil {
-		t.Fatalf("login after unsuspend: %v", err)
+	set("active")
+	if err := login(); err != nil {
+		t.Fatalf("active login: %v", err)
 	}
 }
 
-// runMW sends a request bearing a token for id through the given middlewares.
+// runMW sends a GET request bearing a token for id through the given middlewares.
 func runMW(t *testing.T, id uuid.UUID, mws ...echo.MiddlewareFunc) (ran bool, err error) {
+	t.Helper()
+	return runRoute(t, id, http.MethodGet, "/x", "/x", mws...)
+}
+
+// runRoute registers a real route (so c.Path() is the template) and sends a
+// request to url bearing a token for id through the middlewares.
+func runRoute(t *testing.T, id uuid.UUID, method, template, url string, mws ...echo.MiddlewareFunc) (ran bool, err error) {
 	t.Helper()
 	tok, terr := auth.GenerateToken(id)
 	if terr != nil {
 		t.Fatal(terr)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	e := echo.New()
+	e.Add(method, template, func(echo.Context) error { ran = true; return nil }, mws...)
+	req := httptest.NewRequest(method, url, nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
-	c := echo.New().NewContext(req, httptest.NewRecorder())
-	h := echo.HandlerFunc(func(echo.Context) error { ran = true; return nil })
-	for i := len(mws) - 1; i >= 0; i-- {
-		h = mws[i](h)
-	}
-	err = h(c)
+	e.HTTPErrorHandler = func(herr error, _ echo.Context) { err = herr }
+	e.ServeHTTP(httptest.NewRecorder(), req)
 	return
 }
 
-func TestSuspendedTokenRefused(t *testing.T) {
+func setStatus(t *testing.T, e *pubEnv, id uuid.UUID, st string) {
+	t.Helper()
+	if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: st, ID: id}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBannedTokenRefused(t *testing.T) {
 	e := newPubEnv(t)
 	svc := NewUserService()
 	id := e.user("tok")
-	active := auth.RequireActiveUser(svc.Status)
+	active := auth.RequireActiveUser(svc.Status, nil)
 
 	if ran, err := runMW(t, id, auth.Middleware, active); err != nil || !ran {
 		t.Fatalf("active user: ran=%v err=%v", ran, err)
 	}
-	if err := e.q.SetUserRestriction(e.ctx, models.SetUserRestrictionParams{AccountStatus: "suspended", ID: id}); err != nil {
-		t.Fatal(err)
-	}
+	setStatus(t, e, id, "banned")
 	ran, err := runMW(t, id, auth.Middleware, active)
 	if ran {
-		t.Fatal("handler ran for suspended user")
+		t.Fatal("handler ran for banned user")
 	}
 	wantStatus(t, err, http.StatusUnauthorized)
+	if err.Error() != "This account has been banned." {
+		t.Fatalf("message = %q", err.Error())
+	}
 
 	// A token for a user that does not exist is also refused.
 	_, err = runMW(t, uuid.New(), auth.Middleware, active)
 	wantStatus(t, err, http.StatusUnauthorized)
+}
+
+func TestSuspendedReadOnly(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewUserService()
+	id := e.user("susp")
+	setStatus(t, e, id, "suspended")
+	active := auth.RequireActiveUser(svc.Status, map[string]bool{})
+
+	for _, m := range []string{http.MethodGet, http.MethodHead} {
+		if ran, err := runRoute(t, id, m, "/things/:id", "/things/1", auth.Middleware, active); err != nil || !ran {
+			t.Fatalf("%s: ran=%v err=%v", m, ran, err)
+		}
+	}
+	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		ran, err := runRoute(t, id, m, "/things/:id", "/things/1", auth.Middleware, active)
+		if ran {
+			t.Fatalf("%s ran for suspended user", m)
+		}
+		wantStatus(t, err, http.StatusForbidden)
+		if err.Error() != "Your account is suspended." {
+			t.Fatalf("message = %q", err.Error())
+		}
+	}
+}
+
+func TestSuspendedCanSettle(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewUserService()
+	id := e.user("settle")
+	setStatus(t, e, id, "suspended")
+	allow := map[string]bool{"POST /v1/trips/:id/settlements": true}
+	active := auth.RequireActiveUser(svc.Status, allow)
+
+	if ran, err := runRoute(t, id, http.MethodPost, "/v1/trips/:id/settlements", "/v1/trips/abc/settlements", auth.Middleware, active); err != nil || !ran {
+		t.Fatalf("settle: ran=%v err=%v", ran, err)
+	}
+	// Same template, different method is not allowed.
+	ran, err := runRoute(t, id, http.MethodPut, "/v1/trips/:id/settlements", "/v1/trips/abc/settlements", auth.Middleware, active)
+	if ran {
+		t.Fatal("PUT ran for suspended user")
+	}
+	wantStatus(t, err, http.StatusForbidden)
 }
 
 func TestRequireModerator(t *testing.T) {

@@ -398,7 +398,7 @@ func (q *Queries) SetReportStatus(ctx context.Context, arg SetReportStatusParams
 const setUserRestriction = `-- name: SetUserRestriction :exec
 UPDATE users SET
     account_status = $1::text,
-    restricted_at = CASE WHEN $1::text = 'active' THEN NULL ELSE now() END,
+    restricted_at = CASE WHEN $1::text = 'active' THEN NULL WHEN $1::text = 'suspended' AND account_status = 'suspended' THEN restricted_at ELSE now() END,
     restricted_by = CASE WHEN $1::text = 'active' THEN NULL ELSE $2::uuid END,
     restriction_reason = CASE WHEN $1::text = 'active' THEN NULL ELSE $3::text END,
     restriction_note = CASE WHEN $1::text = 'active' THEN NULL ELSE $4::text END,

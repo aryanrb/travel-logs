@@ -528,3 +528,47 @@ func TestRestrictValidation(t *testing.T) {
 		t.Fatal("missing user want 404")
 	}
 }
+
+func TestResuspendKeepsAppealState(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewModerationService()
+	mod := e.makeMod("Mod")
+	u := e.user("Bad")
+	if err := svc.Suspend(e.ctx, mod, u, types.RestrictInput{Reason: "spam"}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := e.q.GetUserByID(e.ctx, u)
+	ap, err := e.q.InsertAppeal(e.ctx, models.InsertAppealParams{UserID: u, Body: "sorry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(e.ctx, "UPDATE appeals SET status='rejected', handled_at = now() - interval '1 day' WHERE id=$1", ap.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := e.q.InsertAppeal(e.ctx, models.InsertAppealParams{UserID: u, Body: "again"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Suspend(e.ctx, mod, u, types.RestrictInput{Reason: "harassment"}); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := e.q.GetUserByID(e.ctx, u)
+	if !after.RestrictedAt.Equal(*before.RestrictedAt) {
+		t.Fatalf("restricted_at changed: %v -> %v", before.RestrictedAt, after.RestrictedAt)
+	}
+	if after.RestrictionReason == nil || *after.RestrictionReason != "harassment" {
+		t.Fatalf("reason %v", after.RestrictionReason)
+	}
+	got, err := e.q.LatestAppealSince(e.ctx, models.LatestAppealSinceParams{UserID: u, Since: *after.RestrictedAt})
+	if err != nil || got.ID != pending.ID || got.Status != "pending" {
+		t.Fatalf("latest appeal %+v err=%v", got, err)
+	}
+	a, _ := e.q.GetAppeal(e.ctx, ap.ID)
+	if a.Status != "rejected" {
+		t.Fatalf("rejected appeal %+v", a)
+	}
+	h, _ := svc.History(e.ctx, u)
+	if len(h) != 2 || h[0].Action != "suspended" {
+		t.Fatalf("history %+v", h)
+	}
+}

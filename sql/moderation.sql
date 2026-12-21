@@ -26,7 +26,7 @@ UPDATE trips SET is_public = false, updated_at = now() WHERE id = $1;
 -- name: SetUserRestriction :exec
 UPDATE users SET
     account_status = @account_status::text,
-    restricted_at = CASE WHEN @account_status::text = 'active' THEN NULL ELSE now() END,
+    restricted_at = CASE WHEN @account_status::text = 'active' THEN NULL WHEN @account_status::text = 'suspended' AND account_status = 'suspended' THEN restricted_at ELSE now() END,
     restricted_by = CASE WHEN @account_status::text = 'active' THEN NULL ELSE sqlc.narg('restricted_by')::uuid END,
     restriction_reason = CASE WHEN @account_status::text = 'active' THEN NULL ELSE sqlc.narg('restriction_reason')::text END,
     restriction_note = CASE WHEN @account_status::text = 'active' THEN NULL ELSE sqlc.narg('restriction_note')::text END,

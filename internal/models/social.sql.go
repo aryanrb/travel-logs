@@ -105,7 +105,8 @@ func (q *Queries) CountFriends(ctx context.Context, userID uuid.UUID) (int32, er
 }
 
 const countPublicTripsByOwner = `-- name: CountPublicTripsByOwner :one
-SELECT COUNT(*)::int FROM trips WHERE owner_id = $1 AND is_public = true
+SELECT COUNT(*)::int FROM trips t JOIN users u ON u.id = t.owner_id
+WHERE t.owner_id = $1 AND t.is_public = true AND u.account_status = 'active'
 `
 
 func (q *Queries) CountPublicTripsByOwner(ctx context.Context, ownerID uuid.UUID) (int32, error) {
@@ -471,7 +472,7 @@ SELECT
 FROM trips t
 JOIN users u ON u.id = t.owner_id
 LEFT JOIN trip_destinations d ON d.trip_id = t.id
-WHERE t.is_public = true AND t.owner_id = $1
+WHERE t.is_public = true AND t.owner_id = $1 AND u.account_status = 'active'
 GROUP BY t.id, u.name
 ORDER BY t.created_at DESC
 `

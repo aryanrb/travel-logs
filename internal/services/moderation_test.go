@@ -572,3 +572,106 @@ func TestResuspendKeepsAppealState(t *testing.T) {
 		t.Fatalf("history %+v", h)
 	}
 }
+
+func TestRestrictedContentHidden(t *testing.T) {
+	for _, mode := range []string{"suspend", "ban"} {
+		t.Run(mode, func(t *testing.T) {
+			e := newPubEnv(t)
+			defer e.cleanup()
+			pub, soc, com, mod := NewPublicService(), NewSocialService(), NewCommentService(), NewModerationService()
+			m := e.makeMod("Mody")
+			a, b, c := e.user("Aa"), e.user("Bb"), e.user("Cc")
+			ta := e.trip(a, "A trip", nil, nil)
+			e.publish(ta, false)
+			tb := e.trip(b, "B trip", nil, nil)
+			e.publish(tb, false)
+			if _, err := com.Create(e.ctx, tb, a, types.CommentInput{Body: "from A"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := com.Create(e.ctx, tb, b, types.CommentInput{Body: "from B"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := pub.Save(e.ctx, ta, c); err != nil {
+				t.Fatal(err)
+			}
+
+			inExplore := func() bool {
+				r, err := pub.ListTrips(e.ctx, types.ExploreParams{Limit: 1000}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, it := range r.Trips {
+					if it.Trip.ID == ta {
+						return true
+					}
+				}
+				return false
+			}
+			check := func(visible bool) {
+				t.Helper()
+				if inExplore() != visible {
+					t.Fatalf("explore visible=%v want %v", inExplore(), visible)
+				}
+				if _, err := pub.GetTrip(e.ctx, ta, nil); (err == nil) != visible {
+					t.Fatalf("GetTrip err=%v want visible=%v", err, visible)
+				}
+				sv, err := pub.ListSaved(e.ctx, c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if (len(sv.Trips) == 1) != visible {
+					t.Fatalf("saved %d want visible=%v", len(sv.Trips), visible)
+				}
+				p, err := soc.Profile(e.ctx, a, &c)
+				if visible {
+					if err != nil || p.Stats.Trips != 1 || len(p.Trips) != 1 {
+						t.Fatalf("profile %+v err=%v", p, err)
+					}
+				} else if httpCode(err) != 404 {
+					t.Fatalf("profile want 404, got %v", err)
+				}
+				n, err := e.q.CountPublicTripsByOwner(e.ctx, a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if (n == 1) != visible {
+					t.Fatalf("count %d want visible=%v", n, visible)
+				}
+				cs, err := com.List(e.ctx, tb, "", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := 1
+				if visible {
+					want = 2
+				}
+				if len(cs.Comments) != want {
+					t.Fatalf("comments %d want %d", len(cs.Comments), want)
+				}
+				for _, ci := range cs.Comments {
+					if !visible && ci.Author.ID == a {
+						t.Fatal("restricted comment shown")
+					}
+				}
+			}
+			check(true)
+			in := types.RestrictInput{Reason: "spam"}
+			if mode == "suspend" {
+				if err := mod.Suspend(e.ctx, m, a, in); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := mod.Ban(e.ctx, m, a, in); err != nil {
+				t.Fatal(err)
+			}
+			check(false)
+			if mode == "suspend" {
+				if err := mod.Lift(e.ctx, m, a); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := mod.Unban(e.ctx, m, a); err != nil {
+				t.Fatal(err)
+			}
+			check(true)
+		})
+	}
+}

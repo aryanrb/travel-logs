@@ -17,7 +17,7 @@ SELECT
 FROM trips t
 JOIN users u ON u.id = t.owner_id
 LEFT JOIN trip_destinations d ON d.trip_id = t.id
-WHERE t.is_public = true
+WHERE t.is_public = true AND u.account_status = 'active'
   AND (
     sqlc.arg(q)::text = ''
     OR t.title ILIKE '%' || sqlc.arg(q)::text || '%'
@@ -38,7 +38,7 @@ ORDER BY t.created_at DESC;
 SELECT sqlc.embed(t), u.name AS owner_name
 FROM trips t
 JOIN users u ON u.id = t.owner_id
-WHERE t.id = @id AND t.is_public = true;
+WHERE t.id = @id AND t.is_public = true AND u.account_status = 'active';
 
 -- name: ListPublicPeople :many
 -- Owner is prepended in Go; this returns accepted collaborators only (no

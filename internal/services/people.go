@@ -43,7 +43,7 @@ func (s *SocialService) Profile(ctx context.Context, targetID uuid.UUID, viewerI
 	}
 
 	if target.AccountStatus != "active" {
-		return nil, apperror.NotFound("user not found") // suspended or banned → hidden from everyone
+		return nil, apperror.NotFound("profile not found") // suspended or banned → hidden from everyone
 	}
 
 	self := viewerID != nil && *viewerID == targetID

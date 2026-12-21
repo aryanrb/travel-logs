@@ -627,8 +627,11 @@ func TestRestrictedContentHidden(t *testing.T) {
 					if err != nil || p.Stats.Trips != 1 || len(p.Trips) != 1 {
 						t.Fatalf("profile %+v err=%v", p, err)
 					}
-				} else if httpCode(err) != 404 {
-					t.Fatalf("profile want 404, got %v", err)
+				} else {
+					_, missing := soc.Profile(e.ctx, uuid.New(), &c)
+					if httpCode(err) != 404 || missing == nil || err.Error() != missing.Error() {
+						t.Fatalf("profile want 404 same as missing user (%v), got %v", missing, err)
+					}
 				}
 				n, err := e.q.CountPublicTripsByOwner(e.ctx, a)
 				if err != nil {

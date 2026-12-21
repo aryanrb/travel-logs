@@ -5,6 +5,7 @@ import (
 
 	"travel-service/internal/auth"
 	handlers "travel-service/internal/handler"
+	service "travel-service/internal/services"
 )
 
 // Load mounts all v1 routes. Auth (register/login) is public; everything else
@@ -39,7 +40,8 @@ func Load(router *echo.Group) {
 	router.GET("/public/trips/:id/comments", cmt.List) // auth optional
 
 	// Authenticated
-	p := router.Group("", auth.Middleware)
+	users := service.NewUserService()
+	p := router.Group("", auth.Middleware, auth.RequireActiveUser(users.Status))
 	p.PUT("/join/:token/rsvp", rsvp.Reply)
 	p.POST("/public/trips/:id/comments", cmt.Create)
 	p.PUT("/comments/:id", cmt.Update)

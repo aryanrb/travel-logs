@@ -29,6 +29,21 @@ func NewUserService() *UserService {
 	return &UserService{q: models.New(db.Client), db: db.Client, log: zap.L().Named("UserService")}
 }
 
+var errSuspended = apperror.Forbidden("This account has been suspended.")
+
+// Status reports whether a user is a moderator and whether they are suspended.
+// A missing user is treated as an invalid token subject.
+func (s *UserService) Status(ctx context.Context, userID uuid.UUID) (isModerator bool, suspended bool, err error) {
+	st, err := s.q.GetUserStatus(ctx, userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, false, apperror.Unauthorized("invalid token subject")
+		}
+		return false, false, apperror.FromDB(err)
+	}
+	return st.IsModerator, st.SuspendedAt != nil, nil
+}
+
 func publicUser(u models.User) types.PublicUser {
 	return types.PublicUser{ID: u.ID, Name: u.Name, Email: u.Email, PhotoURL: u.PhotoUrl, Bio: u.Bio}
 }
@@ -102,6 +117,9 @@ func (s *UserService) Login(ctx context.Context, in types.LoginInput) (*types.Au
 	if !auth.CheckPassword(u.PasswordHash, in.Password) {
 		return nil, apperror.Unauthorized("invalid email or password")
 	}
+	if u.SuspendedAt != nil {
+		return nil, errSuspended
+	}
 	return s.authResponse(u)
 }
 
@@ -127,6 +145,9 @@ func (s *UserService) LoginWithGoogle(ctx context.Context, in types.GoogleLoginI
 	u, err := s.q.UpsertGoogleUser(ctx, models.UpsertGoogleUserParams{Email: email, Name: name, PhotoUrl: photo})
 	if err != nil {
 		return nil, apperror.FromDB(err)
+	}
+	if u.SuspendedAt != nil {
+		return nil, errSuspended
 	}
 	return s.authResponse(u)
 }

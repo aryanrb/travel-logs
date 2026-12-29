@@ -142,6 +142,10 @@ func Load(router *echo.Group) {
 	t.POST("/:id/messages/read", chat.MarkRead)
 	t.DELETE("/:id/messages/:messageId", chat.Delete)
 
+	// Whether my name shows on the trip's public page
+	t.GET("/:id/public-name", pub.PublicName)
+	t.PUT("/:id/public-name", pub.SetPublicName)
+
 	// Phone alerts for this trip, per person
 	t.GET("/:id/mute", alerts.TripMuted)
 	t.PUT("/:id/mute", alerts.MuteTrip)

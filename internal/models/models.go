@@ -348,6 +348,7 @@ type TripParticipant struct {
 	InviteToken  *string    `db:"invite_token" json:"invite_token"`
 	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
 	AcceptedAt   *time.Time `db:"accepted_at" json:"accepted_at"`
+	HideOnPublic bool       `db:"hide_on_public" json:"hide_on_public"`
 }
 
 type TripPool struct {

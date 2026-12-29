@@ -89,6 +89,7 @@ type Querier interface {
 	// ─── Friendships ──────────────────────────────────────────────────────────────
 	// The row between two users in either direction, if any.
 	GetFriendshipPair(ctx context.Context, arg GetFriendshipPairParams) (Friendship, error)
+	GetHideOnPublic(ctx context.Context, arg GetHideOnPublicParams) (bool, error)
 	GetInviteLinkByToken(ctx context.Context, token string) (InviteLink, error)
 	GetInviteLinkByTrip(ctx context.Context, tripID uuid.UUID) (InviteLink, error)
 	// One notification with the names a push needs to say what happened.
@@ -259,6 +260,7 @@ type Querier interface {
 	// wildcards in what was typed already escaped), or exactly @email. Never returns
 	// the email itself. Leaves out the searcher and anyone blocked either way.
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
+	SetHideOnPublic(ctx context.Context, arg SetHideOnPublicParams) (int64, error)
 	SetOwnerGoing(ctx context.Context, arg SetOwnerGoingParams) error
 	SetParticipantStatus(ctx context.Context, arg SetParticipantStatusParams) error
 	SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error

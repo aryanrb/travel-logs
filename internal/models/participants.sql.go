@@ -16,7 +16,7 @@ const acceptInvite = `-- name: AcceptInvite :one
 UPDATE trip_participants
 SET status = 'accepted', user_id = $1, accepted_at = now()
 WHERE invite_token = $2 AND status = 'pending'
-RETURNING id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at
+RETURNING id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at, hide_on_public
 `
 
 type AcceptInviteParams struct {
@@ -37,6 +37,7 @@ func (q *Queries) AcceptInvite(ctx context.Context, arg AcceptInviteParams) (Tri
 		&i.InviteToken,
 		&i.CreatedAt,
 		&i.AcceptedAt,
+		&i.HideOnPublic,
 	)
 	return i, err
 }
@@ -144,7 +145,7 @@ func (q *Queries) DeleteSharesSharedByBoth(ctx context.Context, arg DeleteShares
 }
 
 const getParticipant = `-- name: GetParticipant :one
-SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at FROM trip_participants WHERE id = $1
+SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at, hide_on_public FROM trip_participants WHERE id = $1
 `
 
 func (q *Queries) GetParticipant(ctx context.Context, id uuid.UUID) (TripParticipant, error) {
@@ -160,12 +161,13 @@ func (q *Queries) GetParticipant(ctx context.Context, id uuid.UUID) (TripPartici
 		&i.InviteToken,
 		&i.CreatedAt,
 		&i.AcceptedAt,
+		&i.HideOnPublic,
 	)
 	return i, err
 }
 
 const getParticipantByToken = `-- name: GetParticipantByToken :one
-SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at FROM trip_participants WHERE invite_token = $1
+SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at, hide_on_public FROM trip_participants WHERE invite_token = $1
 `
 
 func (q *Queries) GetParticipantByToken(ctx context.Context, inviteToken *string) (TripParticipant, error) {
@@ -181,12 +183,13 @@ func (q *Queries) GetParticipantByToken(ctx context.Context, inviteToken *string
 		&i.InviteToken,
 		&i.CreatedAt,
 		&i.AcceptedAt,
+		&i.HideOnPublic,
 	)
 	return i, err
 }
 
 const getParticipantByTripUser = `-- name: GetParticipantByTripUser :one
-SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at FROM trip_participants WHERE trip_id = $1 AND user_id = $2
+SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at, hide_on_public FROM trip_participants WHERE trip_id = $1 AND user_id = $2
 `
 
 type GetParticipantByTripUserParams struct {
@@ -207,6 +210,7 @@ func (q *Queries) GetParticipantByTripUser(ctx context.Context, arg GetParticipa
 		&i.InviteToken,
 		&i.CreatedAt,
 		&i.AcceptedAt,
+		&i.HideOnPublic,
 	)
 	return i, err
 }
@@ -214,7 +218,7 @@ func (q *Queries) GetParticipantByTripUser(ctx context.Context, arg GetParticipa
 const insertParticipant = `-- name: InsertParticipant :one
 INSERT INTO trip_participants (trip_id, user_id, invited_email, role, status, invite_token)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at
+RETURNING id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at, hide_on_public
 `
 
 type InsertParticipantParams struct {
@@ -246,6 +250,7 @@ func (q *Queries) InsertParticipant(ctx context.Context, arg InsertParticipantPa
 		&i.InviteToken,
 		&i.CreatedAt,
 		&i.AcceptedAt,
+		&i.HideOnPublic,
 	)
 	return i, err
 }
@@ -257,7 +262,7 @@ ON CONFLICT (trip_id, user_id) WHERE user_id IS NOT NULL
 DO UPDATE SET role = EXCLUDED.role, status = 'pending', invite_token = EXCLUDED.invite_token,
               accepted_at = NULL, created_at = now()
 WHERE trip_participants.status = 'revoked'
-RETURNING id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at
+RETURNING id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at, hide_on_public
 `
 
 type InviteUserParticipantParams struct {
@@ -287,6 +292,7 @@ func (q *Queries) InviteUserParticipant(ctx context.Context, arg InviteUserParti
 		&i.InviteToken,
 		&i.CreatedAt,
 		&i.AcceptedAt,
+		&i.HideOnPublic,
 	)
 	return i, err
 }
@@ -359,7 +365,7 @@ func (q *Queries) ListMyInvites(ctx context.Context, arg ListMyInvitesParams) ([
 }
 
 const listParticipants = `-- name: ListParticipants :many
-SELECT p.id, p.trip_id, p.user_id, p.invited_email, p.role, p.status, p.invite_token, p.created_at, p.accepted_at, u.name AS user_name, u.email AS user_email
+SELECT p.id, p.trip_id, p.user_id, p.invited_email, p.role, p.status, p.invite_token, p.created_at, p.accepted_at, p.hide_on_public, u.name AS user_name, u.email AS user_email
 FROM trip_participants p
 LEFT JOIN users u ON u.id = p.user_id
 WHERE p.trip_id = $1
@@ -376,6 +382,7 @@ type ListParticipantsRow struct {
 	InviteToken  *string    `db:"invite_token" json:"invite_token"`
 	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
 	AcceptedAt   *time.Time `db:"accepted_at" json:"accepted_at"`
+	HideOnPublic bool       `db:"hide_on_public" json:"hide_on_public"`
 	UserName     *string    `db:"user_name" json:"user_name"`
 	UserEmail    *string    `db:"user_email" json:"user_email"`
 }
@@ -399,6 +406,7 @@ func (q *Queries) ListParticipants(ctx context.Context, tripID uuid.UUID) ([]Lis
 			&i.InviteToken,
 			&i.CreatedAt,
 			&i.AcceptedAt,
+			&i.HideOnPublic,
 			&i.UserName,
 			&i.UserEmail,
 		); err != nil {

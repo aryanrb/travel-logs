@@ -9,6 +9,7 @@ import (
 	"travel-service/internal/auth"
 	service "travel-service/internal/services"
 	"travel-service/internal/types"
+	"travel-service/internal/utils/apperror"
 	"travel-service/internal/utils/responder"
 )
 
@@ -52,6 +53,38 @@ func (h *PublicHandler) Get(c echo.Context) error {
 		return err
 	}
 	res, err := h.svc.GetTrip(c.Request().Context(), id, auth.OptionalUserID(c))
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
+// PublicName: GET /v1/trips/:id/public-name — whether the caller hides their name on the public page.
+func (h *PublicHandler) PublicName(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	res, err := h.svc.PublicName(c.Request().Context(), id, auth.UserID(c))
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
+// SetPublicName: PUT /v1/trips/:id/public-name {hidden}.
+func (h *PublicHandler) SetPublicName(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Hidden *bool `json:"hidden"`
+	}
+	if err := c.Bind(&in); err != nil || in.Hidden == nil {
+		return apperror.BadRequest("send {\"hidden\": true|false}")
+	}
+	res, err := h.svc.SetPublicName(c.Request().Context(), id, auth.UserID(c), *in.Hidden)
 	if err != nil {
 		return err
 	}

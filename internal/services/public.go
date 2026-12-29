@@ -537,7 +537,7 @@ func (s *PublicService) GetTrip(ctx context.Context, tripID uuid.UUID, viewerID 
 	people := make([]types.PublicPerson, 0, len(collabs)+1)
 	people = append(people, types.PublicPerson{Name: row.OwnerName, Role: "owner"})
 	for _, c := range collabs {
-		people = append(people, types.PublicPerson{Name: c.Name, Role: c.Role})
+		people = append(people, types.PublicPerson{Name: publicMemberName(c.Name, c.HideOnPublic), Role: c.Role})
 	}
 	travellers := len(people)
 
@@ -789,4 +789,46 @@ func (s *PublicService) ListSaved(ctx context.Context, userID uuid.UUID) (*types
 		}
 	}
 	return &types.PublicTripListResponse{Trips: items}, nil
+}
+
+// publicMemberName is how a member appears on a public trip page: their first name, or "A traveller" if
+// they asked to be left off. The organiser published the trip and is shown in full.
+func publicMemberName(name string, hidden bool) string {
+	if f := strings.Fields(name); !hidden && len(f) > 0 {
+		return f[0]
+	}
+	return "A traveller"
+}
+
+// PublicName reads whether the caller keeps their name off this trip's public page.
+func (s *PublicService) PublicName(ctx context.Context, tripID, userID uuid.UUID) (*types.PublicNameSetting, error) {
+	role, _, err := requireViewer(ctx, s.q, tripID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if role == RoleOwner {
+		return &types.PublicNameSetting{Hidden: false, Organiser: true}, nil
+	}
+	uid := userID
+	hidden, err := s.q.GetHideOnPublic(ctx, models.GetHideOnPublicParams{TripID: tripID, UserID: &uid})
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	return &types.PublicNameSetting{Hidden: hidden}, nil
+}
+
+// SetPublicName lets a member keep their name off the public page. The organiser can't: they published it.
+func (s *PublicService) SetPublicName(ctx context.Context, tripID, userID uuid.UUID, hidden bool) (*types.PublicNameSetting, error) {
+	role, _, err := requireViewer(ctx, s.q, tripID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if role == RoleOwner {
+		return nil, apperror.UnprocessableEntity("the organiser is always shown on a trip they make public")
+	}
+	uid := userID
+	if _, err := s.q.SetHideOnPublic(ctx, models.SetHideOnPublicParams{TripID: tripID, UserID: &uid, Hidden: hidden}); err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	return &types.PublicNameSetting{Hidden: hidden}, nil
 }

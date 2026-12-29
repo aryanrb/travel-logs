@@ -570,6 +570,10 @@ on every expense response.
 
 ## Nested expense on entries & journeys
 
+**Names on public trips.** A public trip shows the organiser in full and other members by first name
+only. `GET`/`PUT /v1/trips/:id/public-name` with `{hidden}` lets a member appear as "A traveller"
+instead; the organiser gets `{organiser: true}` and can't hide.
+
 **Phone-alert settings.** `GET /v1/me/alert-settings` → `{muted_types: [type], muted_trips: [{id, title}]}`.
 `PUT /v1/me/alert-settings` with `{muted_types}` replaces the list (snake_case names, at most 60).
 `GET`/`PUT /v1/trips/:id/mute` (any member) reads or sets `{muted}` for that trip. A muted type or trip

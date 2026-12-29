@@ -1042,3 +1042,10 @@ type AlertSettings struct {
 type TripMute struct {
 	Muted bool `json:"muted"`
 }
+
+// PublicNameSetting: whether the caller keeps their name off a trip's public page. Organiser is set for
+// the trip's owner, who is always shown.
+type PublicNameSetting struct {
+	Hidden    bool `json:"hidden"`
+	Organiser bool `json:"organiser,omitempty"`
+}

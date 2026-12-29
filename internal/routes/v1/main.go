@@ -45,8 +45,7 @@ func Load(router *echo.Group) {
 	mod := handlers.NewModerationHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
-	router.POST("/auth/register", ah.Register)
-	router.POST("/auth/login", ah.Login)
+	// Google is the only way in: email/password sign-up and login are switched off.
 	router.POST("/auth/google", ah.GoogleLogin) // verify Google ID token; logs in or signs up
 	router.GET("/public/trips", pub.List)
 	router.GET("/public/trips/:id", pub.Get)

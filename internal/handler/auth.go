@@ -21,30 +21,6 @@ func NewAuthHandler() *AuthHandler {
 	return &AuthHandler{svc: service.NewUserService(), log: zap.L().Named("AuthHandler")}
 }
 
-func (h *AuthHandler) Register(c echo.Context) error {
-	var in types.RegisterInput
-	if err := bind(c, &in); err != nil {
-		return err
-	}
-	res, err := h.svc.Register(c.Request().Context(), in)
-	if err != nil {
-		return err
-	}
-	return responder.JSONResponse(c, res, http.StatusCreated)
-}
-
-func (h *AuthHandler) Login(c echo.Context) error {
-	var in types.LoginInput
-	if err := bind(c, &in); err != nil {
-		return err
-	}
-	res, err := h.svc.Login(c.Request().Context(), in)
-	if err != nil {
-		return err
-	}
-	return responder.JSONResponse(c, res, http.StatusOK)
-}
-
 func (h *AuthHandler) GoogleLogin(c echo.Context) error {
 	var in types.GoogleLoginInput
 	if err := bind(c, &in); err != nil {

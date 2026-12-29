@@ -7,8 +7,8 @@ the contract for the frontend.
 
 - **Base path:** `/v1` (e.g. `http://localhost:8080/v1/trips`).
 - **Auth:** send `Authorization: Bearer <token>` on every route except
-  `POST /v1/auth/register` and `POST /v1/auth/login`. The token comes back from
-  register/login and lasts 7 days.
+  `POST /v1/auth/google` (the only way to sign up or log in) and the public ones.
+  The token comes back from it and lasts 7 days.
 - **Success envelope:** `{ "success": true, "payload": <data> }`.
 - **Error envelope:** `{ "success": false, "message": "<reason>" }` with an HTTP
   status: `400` bad input, `401` not logged in / bad token, `403` wrong role,
@@ -35,8 +35,6 @@ the contract for the frontend.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/v1/auth/register` | public | Create account. Body `{email, password, name}` (password ≥ 8). Returns `{token, user}`. |
-| POST | `/v1/auth/login` | public | Log in. Body `{email, password}`. Returns `{token, user}`. |
 | POST | `/v1/auth/google` | public | Google sign-in/up. Body `{id_token}` (ID token from the Google Sign-In SDK). Verified against `GOOGLE_CLIENT_ID`; existing email logs in, new email signs up. Returns `{token, user}`. |
 | GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio, is_moderator}`, plus `restriction` `{status, reason, note, since, subject, appeal, can_appeal, can_appeal_at}` while suspended or banned (omitted when active). Only `/me` returns these two fields. |
 | PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is a partial update: an omitted `photo_url` or `bio` is left as it is.) |

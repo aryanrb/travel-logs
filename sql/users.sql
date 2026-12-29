@@ -46,3 +46,14 @@ WHERE u.id <> @user_id
   )
 ORDER BY (lower(u.email) = lower(@email::text)) DESC, (u.name ILIKE @pattern::text || '%') DESC, u.name
 LIMIT 20;
+
+-- name: SetUserPayment :exec
+UPDATE users SET payment_qr = sqlc.narg(payment_qr), payment_note = sqlc.narg(payment_note) WHERE id = sqlc.arg(id);
+
+-- name: TripPaymentDetails :many
+-- Payment details of the trip's owner and accepted members who set any.
+SELECT u.id AS user_id, u.payment_qr, u.payment_note FROM users u
+WHERE (u.payment_qr IS NOT NULL OR u.payment_note IS NOT NULL)
+  AND (u.id = (SELECT t.owner_id FROM trips t WHERE t.id = sqlc.arg(trip_id))
+    OR u.id IN (SELECT p.user_id FROM trip_participants p
+                WHERE p.trip_id = sqlc.arg(trip_id) AND p.status = 'accepted' AND p.user_id IS NOT NULL));

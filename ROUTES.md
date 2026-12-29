@@ -38,6 +38,7 @@ the contract for the frontend.
 | POST | `/v1/auth/google` | public | Google sign-in/up. Body `{id_token}` (ID token from the Google Sign-In SDK). Verified against `GOOGLE_CLIENT_ID`; existing email logs in, new email signs up. Returns `{token, user}`. |
 | GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio, is_moderator}`, plus `restriction` `{status, reason, note, since, subject, appeal, can_appeal, can_appeal_at}` while suspended or banned (omitted when active). Only `/me` returns these two fields. |
 | PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is a partial update: an omitted `photo_url` or `bio` is left as it is.) |
+| PUT | `/v1/me/payment` | user | How you like to be paid back. Body `{payment_qr?, payment_note?}`; both are replaced, and an empty or missing value clears that one. `payment_qr` must be an `https://` image URL; `payment_note` ≤ 120 chars (e.g. "Khalti 98XXXXXXXX"). `GET /v1/me` returns both. Never shown on public pages. |
 
 `user` object: `{ id, name, email, photo_url, bio }`.
 
@@ -57,6 +58,7 @@ the contract for the frontend.
 | POST | `/v1/trips/:id/unarchive` | owner | Undo archive (clears `archived_at`). |
 | PUT | `/v1/trips/:id/budget` | owner | Replace the whole budget (one tx). Body `{budget_amount?, category_budgets: [{category, amount}]}`. Returns the trip. |
 | GET | `/v1/trips/:id/activity` | viewer+ | Activity feed. Query `?before=<RFC3339>`. Returns `{events: [...]}`, newest first, max 50. |
+| GET | `/v1/trips/:id/payment-details` | viewer+ | How the trip's owner and accepted members like to be paid back: `[{user_id, payment_qr?, payment_note?}]`, only those who set something. |
 | POST | `/v1/trips/:id/destinations` | owner | Add a destination. Body `{name, arrival_date?, sort_order?}`. |
 | DELETE | `/v1/trips/:id/destinations/:destID` | owner | Remove a destination. |
 

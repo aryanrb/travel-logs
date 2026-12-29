@@ -85,6 +85,22 @@ type PublicUser struct {
 	// Set only by GET /me.
 	IsModerator *bool        `json:"is_moderator,omitempty"`
 	Restriction *Restriction `json:"restriction,omitempty"`
+	// How they like to be paid back. Set only by GET /me; others see it per trip.
+	PaymentQR   *string `json:"payment_qr,omitempty"`
+	PaymentNote *string `json:"payment_note,omitempty"`
+}
+
+// PaymentInput sets both payment fields; an empty or missing value clears that one.
+type PaymentInput struct {
+	PaymentQR   *string `json:"payment_qr"`
+	PaymentNote *string `json:"payment_note"`
+}
+
+// PaymentDetails is how one trip member likes to be paid back.
+type PaymentDetails struct {
+	UserID      uuid.UUID `json:"user_id"`
+	PaymentQR   *string   `json:"payment_qr,omitempty"`
+	PaymentNote *string   `json:"payment_note,omitempty"`
 }
 
 type AuthResponse struct {

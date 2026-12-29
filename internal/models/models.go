@@ -356,4 +356,6 @@ type User struct {
 	RestrictionReason   *string    `db:"restriction_reason" json:"restriction_reason"`
 	RestrictionNote     *string    `db:"restriction_note" json:"restriction_note"`
 	RestrictionReportID *uuid.UUID `db:"restriction_report_id" json:"restriction_report_id"`
+	PaymentQr           *string    `db:"payment_qr" json:"payment_qr"`
+	PaymentNote         *string    `db:"payment_note" json:"payment_note"`
 }

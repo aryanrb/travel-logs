@@ -249,6 +249,7 @@ type Querier interface {
 	SetReportStatus(ctx context.Context, arg SetReportStatusParams) (int64, error)
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error
+	SetUserPayment(ctx context.Context, arg SetUserPaymentParams) error
 	SetUserRestriction(ctx context.Context, arg SetUserRestrictionParams) error
 	// The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
 	SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error
@@ -256,6 +257,8 @@ type Querier interface {
 	TransportBreakdown(ctx context.Context, tripID uuid.UUID) ([]TransportBreakdownRow, error)
 	// Everyone going: accepted members of any role, and the owner unless only organising.
 	TripGoers(ctx context.Context, tripID uuid.UUID) ([]uuid.UUID, error)
+	// Payment details of the trip's owner and accepted members who set any.
+	TripPaymentDetails(ctx context.Context, tripID uuid.UUID) ([]TripPaymentDetailsRow, error)
 	// Trips starting today or tomorrow that haven't had a reminder for that start date.
 	TripsStarting(ctx context.Context, arg TripsStartingParams) ([]TripsStartingRow, error)
 	// Trips that ended before today but not long ago (so old trips aren't nagged about), and aren't archived.

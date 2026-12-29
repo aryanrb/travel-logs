@@ -48,6 +48,7 @@ func Load(router *echo.Group) {
 	mod := handlers.NewModerationHandler()
 	push := handlers.NewPushHandler()
 	rem := handlers.NewRemindersHandler()
+	pay := handlers.NewPaymentHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	// Google is the only way in: email/password sign-up and login are switched off.
@@ -85,6 +86,7 @@ func Load(router *echo.Group) {
 	p.DELETE("/me/push-subscriptions", push.Unsubscribe)
 	p.GET("/me", ah.Me)
 	p.PUT("/me", ah.UpdateProfile)
+	p.PUT("/me/payment", pay.Set) // {payment_qr, payment_note}; both replaced, empty clears
 	p.POST("/me/appeal", mod.Appeal)
 	p.POST("/invites/accept", ph.Accept)
 	p.POST("/invites/decline", ph.Decline)
@@ -122,6 +124,7 @@ func Load(router *echo.Group) {
 	t.POST("/:id/unarchive", th.Unarchive)
 	t.PUT("/:id/budget", th.SetBudget)
 	t.GET("/:id/activity", ev.Activity)
+	t.GET("/:id/payment-details", pay.ForTrip) // how members like to be paid back
 	t.POST("/:id/destinations", th.AddDestination)
 	t.DELETE("/:id/destinations/:destID", th.DeleteDestination)
 

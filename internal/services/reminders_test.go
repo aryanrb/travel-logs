@@ -12,11 +12,15 @@ import (
 
 func TestFormatMinor(t *testing.T) {
 	cases := map[string]string{
-		formatMinor(240000, "NPR"):    "NPR\u00a02,400.00",
-		formatMinor(5, "USD"):         "USD\u00a00.05",
-		formatMinor(123456789, "EUR"): "EUR\u00a01,234,567.89",
-		formatMinor(1500, "JPY"):      "JPY\u00a01,500",
-		formatMinor(-1050, "USD"):     "USD\u00a0-10.50",
+		formatMinor(240000, "NPR"):      "NPR\u00a02,400.00",
+		formatMinor(5, "USD"):           "USD\u00a00.05",
+		formatMinor(123456789, "EUR"):   "EUR\u00a01,234,567.89",
+		formatMinor(1500, "JPY"):        "JPY\u00a01,500",
+		formatMinor(12345678950, "NPR"): "NPR\u00a012,34,56,789.50",
+		formatMinor(10000000, "INR"):    "INR\u00a01,00,000.00",
+		formatMinor(99900, "NPR"):       "NPR\u00a0999.00",
+		formatMinor(100000000, "USD"):   "USD\u00a01,000,000.00",
+		formatMinor(-1050, "USD"):       "USD\u00a0-10.50",
 	}
 	for got, want := range cases {
 		if got != want {

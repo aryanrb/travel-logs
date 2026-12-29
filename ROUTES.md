@@ -569,6 +569,12 @@ on every expense response.
 
 ## Nested expense on entries & journeys
 
+**Similar trips.** `GET /v1/public/trips/:id/similar` (auth optional; **404** unless the trip is public)
+returns `{trips: [...]}`: up to four other public trips in the Explore list shape, best first. Score: 3 per
+shared destination name (case-insensitive), +2 same `trip_type`, +1 lengths within two days; a trip needs a
+shared destination, or both the same type and a close length, to be suggested. Ties go to more likes + saves.
+Blocked owners are left out for a signed-in viewer.
+
 **Usage (moderators).** `GET /v1/mod/usage` returns `{events: [{event, total, last_7_days, last_30_days}],
 funnel: [{from, to, count}]}`. Events are product milestones, each recorded at most once per trip and
 holding only the event name, the trip id and the time (no user, no content): `trip_created`,

@@ -58,6 +58,19 @@ func (h *PublicHandler) Get(c echo.Context) error {
 	return responder.JSONResponse(c, res, http.StatusOK)
 }
 
+// Similar: GET /v1/public/trips/:id/similar (auth optional).
+func (h *PublicHandler) Similar(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	res, err := h.svc.Similar(c.Request().Context(), id, auth.OptionalUserID(c))
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
 func (h *PublicHandler) Like(c echo.Context) error {
 	id, err := pathID(c, "id")
 	if err != nil {

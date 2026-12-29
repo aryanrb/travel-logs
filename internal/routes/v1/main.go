@@ -56,6 +56,7 @@ func Load(router *echo.Group) {
 	router.POST("/auth/google", ah.GoogleLogin) // verify Google ID token; logs in or signs up
 	router.GET("/public/trips", pub.List)
 	router.GET("/public/trips/:id", pub.Get)
+	router.GET("/public/trips/:id/similar", pub.Similar)
 	router.GET("/join/:token", rsvp.Join)              // auth optional
 	router.GET("/users/:id/profile", ppl.Profile)      // auth optional
 	router.GET("/public/trips/:id/comments", cmt.List) // auth optional

@@ -108,6 +108,16 @@ func shiftPtr(t *time.Time, d time.Duration) *time.Time {
 // following, sorting and paging — happens here so conversion and cost filters
 // stay correct across pages.
 func (s *PublicService) ListTrips(ctx context.Context, p types.ExploreParams, viewerID *uuid.UUID) (*types.PublicTripListResponse, error) {
+	items, err := s.exploreItems(ctx, p, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	sortExplore(items, p.Sort)
+	return pageItems(items, p.Cursor, p.Limit), nil
+}
+
+// exploreItems is every public trip that passes the filters, unsorted and unpaged, with the viewer's flags.
+func (s *PublicService) exploreItems(ctx context.Context, p types.ExploreParams, viewerID *uuid.UUID) ([]types.PublicTripListItem, error) {
 	rows, err := s.q.ListPublicTripsForExplore(ctx, models.ListPublicTripsForExploreParams{
 		Q:        strings.TrimSpace(p.Q),
 		TripType: strings.TrimSpace(p.TripType),
@@ -204,8 +214,103 @@ func (s *PublicService) ListTrips(ctx context.Context, p types.ExploreParams, vi
 	if err := decorateViewerFlags(ctx, s.q, items, viewerID); err != nil {
 		return nil, err
 	}
-	sortExplore(items, p.Sort)
-	return pageItems(items, p.Cursor, p.Limit), nil
+	return items, nil
+}
+
+const similarLimit = 4
+
+// Similar suggests up to four other public trips like this one: sharing places on the route counts
+// most, then the same trip type, then a similar length. Trips with nothing in common aren't suggested.
+// 404 unless the trip itself is public.
+func (s *PublicService) Similar(ctx context.Context, tripID uuid.UUID, viewerID *uuid.UUID) (*types.PublicTripListResponse, error) {
+	if err := s.ensurePublic(ctx, tripID); err != nil {
+		return nil, err
+	}
+	items, err := s.exploreItems(ctx, types.ExploreParams{}, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	var src *types.PublicTripListItem
+	for i := range items {
+		if items[i].Trip.ID == tripID {
+			src = &items[i]
+		}
+	}
+	out := []types.PublicTripListItem{}
+	if src == nil {
+		return &types.PublicTripListResponse{Trips: out}, nil // e.g. its owner is blocked
+	}
+	type scored struct {
+		item  types.PublicTripListItem
+		score int
+	}
+	var cands []scored
+	for _, it := range items {
+		if it.Trip.ID == tripID {
+			continue
+		}
+		if n := similarity(*src, it); n > 0 {
+			cands = append(cands, scored{it, n})
+		}
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].score != cands[j].score {
+			return cands[i].score > cands[j].score
+		}
+		return cands[i].item.Likes+cands[i].item.Saves > cands[j].item.Likes+cands[j].item.Saves
+	})
+	for i := 0; i < len(cands) && i < similarLimit; i++ {
+		out = append(out, cands[i].item)
+	}
+	return &types.PublicTripListResponse{Trips: out}, nil
+}
+
+// placeKey normalises a place name for comparison: "Poon Hill " and "poon hill" are the same place.
+func placeKey(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func tripPlaces(it types.PublicTripListItem) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range it.Destinations {
+		if k := placeKey(d); k != "" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func listItemDays(t types.PublicTripSafe) (int, bool) {
+	if t.StartDate == nil || t.EndDate == nil {
+		return 0, false
+	}
+	return int(t.EndDate.Time().Sub(t.StartDate.Time()).Hours()/24) + 1, true
+}
+
+// similarity scores how alike two trips are: 3 per shared destination, 2 for the same trip type and 1
+// for lengths within two days of each other. Type and length alone only count alongside a shared place
+// or each other, so "any 5-day trip" isn't suggested on its own.
+func similarity(a, b types.PublicTripListItem) int {
+	shared := 0
+	bp := tripPlaces(b)
+	for k := range tripPlaces(a) {
+		if bp[k] {
+			shared++
+		}
+	}
+	sameType := a.Trip.TripType != nil && b.Trip.TripType != nil && *a.Trip.TripType != "" && strings.EqualFold(*a.Trip.TripType, *b.Trip.TripType)
+	da, oka := listItemDays(a.Trip)
+	db, okb := listItemDays(b.Trip)
+	closeLen := oka && okb && da-db <= 2 && db-da <= 2
+	score := shared * 3
+	if sameType {
+		score += 2
+	}
+	if closeLen {
+		score++
+	}
+	if shared == 0 && !(sameType && closeLen) {
+		return 0
+	}
+	return score
 }
 
 // decorateViewerFlags sets liked_by_me/saved_by_me for a signed-in viewer across

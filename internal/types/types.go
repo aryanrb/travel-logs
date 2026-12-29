@@ -983,3 +983,24 @@ type PushSubscriptionInput struct {
 type PushUnsubscribeInput struct {
 	Endpoint string `json:"endpoint"`
 }
+
+// ─── To-dos ─────────────────────────────────────────────────────────────────
+
+// TodoInput creates or edits a trip to-do. assignee_id must be the owner or an accepted member.
+type TodoInput struct {
+	Title      string     `json:"title"`
+	AssigneeID *uuid.UUID `json:"assignee_id"`
+	DueDate    *Date      `json:"due_date"`
+}
+
+type Todo struct {
+	ID        uuid.UUID  `json:"id"`
+	Title     string     `json:"title"`
+	Assignee  *ChatUser  `json:"assignee,omitempty"`
+	DueDate   *Date      `json:"due_date,omitempty"`
+	Done      bool       `json:"done"`
+	DoneAt    *time.Time `json:"done_at,omitempty"`
+	DoneBy    *uuid.UUID `json:"done_by,omitempty"`
+	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}

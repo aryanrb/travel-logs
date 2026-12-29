@@ -352,6 +352,19 @@ type TripPool struct {
 	DueRemindedFor *time.Time `db:"due_reminded_for" json:"due_reminded_for"`
 }
 
+type TripTodo struct {
+	ID         uuid.UUID  `db:"id" json:"id"`
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	Title      string     `db:"title" json:"title"`
+	AssigneeID *uuid.UUID `db:"assignee_id" json:"assignee_id"`
+	DueDate    *time.Time `db:"due_date" json:"due_date"`
+	DoneAt     *time.Time `db:"done_at" json:"done_at"`
+	DoneBy     *uuid.UUID `db:"done_by" json:"done_by"`
+	CreatedBy  *uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt  time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt  time.Time  `db:"updated_at" json:"updated_at"`
+}
+
 type User struct {
 	ID                  uuid.UUID  `db:"id" json:"id"`
 	Email               string     `db:"email" json:"email"`

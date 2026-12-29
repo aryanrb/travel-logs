@@ -69,6 +69,7 @@ type Querier interface {
 	DeleteSettlement(ctx context.Context, id uuid.UUID) error
 	DeleteSharesForExpense(ctx context.Context, expenseID uuid.UUID) error
 	DeleteSharesSharedByBoth(ctx context.Context, arg DeleteSharesSharedByBothParams) error
+	DeleteTodo(ctx context.Context, id uuid.UUID) error
 	DeleteTransport(ctx context.Context, id uuid.UUID) error
 	DeleteTrip(ctx context.Context, id uuid.UUID) error
 	DidBlock(ctx context.Context, arg DidBlockParams) (bool, error)
@@ -102,6 +103,7 @@ type Querier interface {
 	GetRSVPByTripUser(ctx context.Context, arg GetRSVPByTripUserParams) (Rsvp, error)
 	GetReport(ctx context.Context, id uuid.UUID) (Report, error)
 	GetSettlement(ctx context.Context, id uuid.UUID) (Settlement, error)
+	GetTodo(ctx context.Context, arg GetTodoParams) (TripTodo, error)
 	GetTransport(ctx context.Context, id uuid.UUID) (Transportation, error)
 	GetTrip(ctx context.Context, id uuid.UUID) (Trip, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
@@ -134,6 +136,7 @@ type Querier interface {
 	InsertSettlement(ctx context.Context, arg InsertSettlementParams) (Settlement, error)
 	// ─── Shares ───────────────────────────────────────────────────────────────
 	InsertShare(ctx context.Context, arg InsertShareParams) error
+	InsertTodo(ctx context.Context, arg InsertTodoParams) (TripTodo, error)
 	InsertTransport(ctx context.Context, arg InsertTransportParams) (Transportation, error)
 	InsertTrip(ctx context.Context, arg InsertTripParams) (Trip, error)
 	InsertUser(ctx context.Context, arg InsertUserParams) (User, error)
@@ -144,6 +147,8 @@ type Querier interface {
 	IsFollowing(ctx context.Context, arg IsFollowingParams) (bool, error)
 	IsLiked(ctx context.Context, arg IsLikedParams) (bool, error)
 	IsSaved(ctx context.Context, arg IsSavedParams) (bool, error)
+	// The owner or an accepted participant with an account: who a to-do can be given to.
+	IsTripMember(ctx context.Context, arg IsTripMemberParams) (bool, error)
 	LatestAppealSince(ctx context.Context, arg LatestAppealSinceParams) (Appeal, error)
 	Like(ctx context.Context, arg LikeParams) error
 	LikedTripIDsFor(ctx context.Context, arg LikedTripIDsForParams) ([]uuid.UUID, error)
@@ -205,6 +210,8 @@ type Querier interface {
 	// Like ListTripShares but keeps expense_id, so the expense list can carry each
 	// row's shares without a per-expense query.
 	ListSharesForTrip(ctx context.Context, tripID uuid.UUID) ([]ListSharesForTripRow, error)
+	// Open items first (soonest due, then oldest), then done ones (most recently done first).
+	ListTodos(ctx context.Context, tripID uuid.UUID) ([]ListTodosRow, error)
 	ListTransport(ctx context.Context, tripID uuid.UUID) ([]Transportation, error)
 	ListTripPhotos(ctx context.Context, tripID uuid.UUID) ([]Photo, error)
 	ListTripShares(ctx context.Context, tripID uuid.UUID) ([]ListTripSharesRow, error)
@@ -248,6 +255,7 @@ type Querier interface {
 	SetPoolReminded(ctx context.Context, tripID uuid.UUID) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetReportStatus(ctx context.Context, arg SetReportStatusParams) (int64, error)
+	SetTodoDone(ctx context.Context, arg SetTodoDoneParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error
 	SetUserPayment(ctx context.Context, arg SetUserPaymentParams) error
@@ -275,6 +283,7 @@ type Querier interface {
 	UpdateEntry(ctx context.Context, arg UpdateEntryParams) error
 	UpdateExpense(ctx context.Context, arg UpdateExpenseParams) error
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) error
+	UpdateTodo(ctx context.Context, arg UpdateTodoParams) error
 	UpdateTransport(ctx context.Context, arg UpdateTransportParams) error
 	UpdateTrip(ctx context.Context, arg UpdateTripParams) error
 	UpdateTripStartCoords(ctx context.Context, arg UpdateTripStartCoordsParams) error

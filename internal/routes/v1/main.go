@@ -48,6 +48,7 @@ func Load(router *echo.Group) {
 	mod := handlers.NewModerationHandler()
 	push := handlers.NewPushHandler()
 	rem := handlers.NewRemindersHandler()
+	todos := handlers.NewTodoHandler()
 	pay := handlers.NewPaymentHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
@@ -133,6 +134,13 @@ func Load(router *echo.Group) {
 	t.POST("/:id/messages", chat.Post)
 	t.POST("/:id/messages/read", chat.MarkRead)
 	t.DELETE("/:id/messages/:messageId", chat.Delete)
+
+	// Shared to-do list (everyone reads; contributors add and edit; the assignee can tick off)
+	t.GET("/:id/todos", todos.List)
+	t.POST("/:id/todos", todos.Create)
+	t.PUT("/:id/todos/:todoId", todos.Update)
+	t.POST("/:id/todos/:todoId/done", todos.SetDone)
+	t.DELETE("/:id/todos/:todoId", todos.Delete)
 
 	// RSVP invite links (organiser = trip owner)
 	t.GET("/:id/invite-link", rsvp.GetLink)

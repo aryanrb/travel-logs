@@ -221,6 +221,12 @@ func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
 		body, url = fmt.Sprintf("%s started a trip pool for %s. Pay in your share.", who, trip), tripPath("/balances#pool")
 	case "pool_reminder":
 		body, url = fmt.Sprintf("%s reminded you to pay your share into the pool for %s.", who, trip), tripPath("/balances#pool")
+	case "todo_assigned":
+		task := "a to-do"
+		if n.Detail != nil && *n.Detail != "" {
+			task = "“" + *n.Detail + "”"
+		}
+		body, url = fmt.Sprintf("%s gave you %s for %s.", who, task, trip), tripPath("/todos")
 	case "budget_near", "budget_over":
 		budget := "budget"
 		if n.Detail != nil && *n.Detail != "" {

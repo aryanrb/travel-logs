@@ -247,6 +247,7 @@ since blocked (either direction) are hidden from the list.
 | `settle_reminder` | each account holder who still owes (pending repayments count as paid; never the pool collector) | from the day after the trip's `end_date`, every 4 days, at most 3 times, while they owe; trips that ended over 30 days ago or are archived are skipped. Carries `amount`. No actor. |
 | `trip_starting` | accepted members, and the owner unless only organising | the day before `start_date` (or on the day if missed); again if the date moves. No actor. |
 | `pool_due` | pool payers whose confirmed + pending payments don't cover their share | the day before the pool's `due_date`, once per due date. Carries `amount` (what's left). No actor. |
+| `todo_assigned` | the person a to-do is given to (not if they gave it to themselves) | on create, or when it's given to someone new while still open. Carries `subject_id` (the to-do) and `detail` (its title). |
 | `budget_near` | everyone going, except whoever saved the expense | spending reaches 90% of the trip budget or a category budget. Once per budget amount (changing a budget re-arms it). Carries `amount` (the budget) and, for a category budget, `detail` (the category as the app files expenses: `transport` → `transportation`, `fees` → `tickets`, `other` → `miscellaneous`). No actor. |
 | `budget_over` | as `budget_near` | spending passes the budget; same once-per-amount rule (jumping straight past also uses up `budget_near`). |
 
@@ -567,6 +568,14 @@ stays in the trip currency and drives splits and balances. All three are returne
 on every expense response.
 
 ## Nested expense on entries & journeys
+
+**To-dos.** `GET /v1/trips/:id/todos` (any member) lists the trip's shared to-do list, open items
+first (soonest `due_date`, then oldest), done ones after. `POST` (collaborator+) takes
+`{title, assignee_id?, due_date?}`: the title is 1–200 characters and the assignee must be the owner
+or an accepted member (**422** otherwise). `PUT /v1/trips/:id/todos/:todoId` (collaborator+) replaces
+the same fields. `POST /v1/trips/:id/todos/:todoId/done` with `{done: bool}` ticks it off or back on:
+collaborator+, or the person it's given to. `DELETE` (owner, or the collaborator who added it). Items
+are `{id, title, assignee?: {id, name, photo_url}, due_date?, done, done_at?, done_by?, created_by, created_at}`.
 
 **Planned activities.** Entries take `planned` (bool) and `estimated_cost` (minor units, > 0) and
 return both. A planned entry is part of the plan, not done yet; its estimate is never an expense and

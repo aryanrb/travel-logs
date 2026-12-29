@@ -221,6 +221,17 @@ func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
 		body, url = fmt.Sprintf("%s started a trip pool for %s. Pay in your share.", who, trip), tripPath("/balances#pool")
 	case "pool_reminder":
 		body, url = fmt.Sprintf("%s reminded you to pay your share into the pool for %s.", who, trip), tripPath("/balances#pool")
+	case "budget_near", "budget_over":
+		budget := "budget"
+		if n.Detail != nil && *n.Detail != "" {
+			budget = *n.Detail + " budget"
+		}
+		if n.Type == "budget_near" {
+			body = fmt.Sprintf("%s has used 90%% of its %s (%s).", trip, budget, amount())
+		} else {
+			body = fmt.Sprintf("%s is over its %s of %s.", trip, budget, amount())
+		}
+		url = tripPath("/summary")
 	case "settle_reminder":
 		body, url = fmt.Sprintf("You still owe %s for %s.", amount(), trip), tripPath("/balances")
 	case "pool_due":

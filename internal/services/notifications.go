@@ -23,6 +23,7 @@ type notifyParams struct {
 	RSVPStatus *string
 	SubjectID  *uuid.UUID // what it's about, so it can be acted on in place
 	Amount     *int64     // money reminders: the amount, in the trip currency's minor units
+	Detail     *string    // wording detail, e.g. a budget alert's category
 }
 
 // notify records a notification unless it would notify someone about their own
@@ -48,6 +49,7 @@ func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 		RsvpStatus: p.RSVPStatus,
 		SubjectID:  p.SubjectID,
 		Amount:     p.Amount,
+		Detail:     p.Detail,
 	})
 	if err != nil {
 		zap.L().Named("notify").Warn("insert notification", zap.Error(err))
@@ -96,7 +98,7 @@ func (s *NotificationService) List(ctx context.Context, userID uuid.UUID, cursor
 		}
 		item := types.NotificationItem{
 			ID: r.ID, Type: r.Type, CommentID: r.CommentID, RSVPStatus: r.RsvpStatus, SubjectID: r.SubjectID,
-			Amount: r.Amount, CreatedAt: r.CreatedAt, Read: r.Read,
+			Amount: r.Amount, Detail: r.Detail, CreatedAt: r.CreatedAt, Read: r.Read,
 		}
 		if r.ActorID != nil {
 			item.Actor = &types.NotificationActor{ID: *r.ActorID, Name: strVal(r.ActorName), PhotoURL: r.ActorPhotoUrl}

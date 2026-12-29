@@ -247,6 +247,8 @@ since blocked (either direction) are hidden from the list.
 | `settle_reminder` | each account holder who still owes (pending repayments count as paid; never the pool collector) | from the day after the trip's `end_date`, every 4 days, at most 3 times, while they owe; trips that ended over 30 days ago or are archived are skipped. Carries `amount`. No actor. |
 | `trip_starting` | accepted members, and the owner unless only organising | the day before `start_date` (or on the day if missed); again if the date moves. No actor. |
 | `pool_due` | pool payers whose confirmed + pending payments don't cover their share | the day before the pool's `due_date`, once per due date. Carries `amount` (what's left). No actor. |
+| `budget_near` | everyone going, except whoever saved the expense | spending reaches 90% of the trip budget or a category budget. Once per budget amount (changing a budget re-arms it). Carries `amount` (the budget) and, for a category budget, `detail` (the category as the app files expenses: `transport` → `transportation`, `fees` → `tickets`, `other` → `miscellaneous`). No actor. |
+| `budget_over` | as `budget_near` | spending passes the budget; same once-per-amount rule (jumping straight past also uses up `budget_near`). |
 
 Reminders run hourly in-process, 08:00–20:00 in `REMINDER_TZ` (default `Asia/Kathmandu`), and on
 `POST /v1/internal/reminders` with header `X-Cron-Secret: $CRON_SECRET` (for hosts that sleep when

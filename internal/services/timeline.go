@@ -101,6 +101,9 @@ func (s *TimelineService) CreateEntry(ctx context.Context, tripID, userID uuid.U
 	if err != nil {
 		return nil, err
 	}
+	if in.Expense != nil {
+		checkBudgets(ctx, s.q, tripID, userID)
+	}
 	return &created, nil
 }
 
@@ -154,7 +157,7 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 		Planned:        in.Planned != nil && *in.Planned,
 		EstimatedCost:  in.EstimatedCost,
 	}
-	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		if err := qtx.UpdateEntry(ctx, params); err != nil {
 			return nil, apperror.FromDB(err)
 		}
@@ -166,6 +169,10 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 		return &activity{TripID: tripID, Action: "updated", SubjectType: "entry", SubjectID: &entryID,
 			Data: eventData{Title: in.Title}}, nil
 	})
+	if err == nil && in.Expense != nil {
+		checkBudgets(ctx, s.q, tripID, userID)
+	}
+	return err
 }
 
 func (s *TimelineService) DeleteEntry(ctx context.Context, tripID, entryID, userID uuid.UUID) error {

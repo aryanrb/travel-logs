@@ -26,6 +26,7 @@ type Querier interface {
 	ChatHasBefore(ctx context.Context, arg ChatHasBeforeParams) (bool, error)
 	// Others' messages since you last read; joined/left lines don't count.
 	ChatUnread(ctx context.Context, arg ChatUnreadParams) (int32, error)
+	ClaimBudgetAlert(ctx context.Context, arg ClaimBudgetAlertParams) (int64, error)
 	ClaimPoolDueReminder(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Records a settle-up reminder if one is due: none yet, or fewer than max_sent and the last is old enough.
 	// 1 row means the caller should send it; 0 means not now.

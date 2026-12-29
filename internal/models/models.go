@@ -28,6 +28,14 @@ type Block struct {
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
+type BudgetAlert struct {
+	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
+	Scope     string    `db:"scope" json:"scope"`
+	Level     string    `db:"level" json:"level"`
+	Budget    int64     `db:"budget" json:"budget"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 type Comment struct {
 	ID        uuid.UUID  `db:"id" json:"id"`
 	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
@@ -129,6 +137,7 @@ type Notification struct {
 	CreatedAt  time.Time  `db:"created_at" json:"created_at"`
 	SubjectID  *uuid.UUID `db:"subject_id" json:"subject_id"`
 	Amount     *int64     `db:"amount" json:"amount"`
+	Detail     *string    `db:"detail" json:"detail"`
 }
 
 type Photo struct {

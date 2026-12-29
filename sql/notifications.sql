@@ -1,6 +1,6 @@
 -- name: InsertNotification :one
-INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id, amount)
-VALUES (@user_id, @type, @actor_id, @trip_id, @comment_id, @rsvp_status, @subject_id, sqlc.narg(amount))
+INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id, amount, detail)
+VALUES (@user_id, @type, @actor_id, @trip_id, @comment_id, @rsvp_status, @subject_id, sqlc.narg(amount), sqlc.narg(detail))
 RETURNING *;
 
 -- name: ListNotifications :many

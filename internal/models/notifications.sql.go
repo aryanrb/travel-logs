@@ -24,7 +24,7 @@ func (q *Queries) CountUnreadNotifications(ctx context.Context, userID uuid.UUID
 }
 
 const getNotificationForPush = `-- name: GetNotificationForPush :one
-SELECT n.id, n.user_id, n.type, n.actor_id, n.trip_id, n.comment_id, n.rsvp_status, n.read, n.created_at, n.subject_id, n.amount, a.name AS actor_name, t.title AS trip_title, t.currency AS trip_currency, t.start_date AS trip_start_date
+SELECT n.id, n.user_id, n.type, n.actor_id, n.trip_id, n.comment_id, n.rsvp_status, n.read, n.created_at, n.subject_id, n.amount, n.detail, a.name AS actor_name, t.title AS trip_title, t.currency AS trip_currency, t.start_date AS trip_start_date
 FROM notifications n
 LEFT JOIN users a ON a.id = n.actor_id
 LEFT JOIN trips t ON t.id = n.trip_id
@@ -43,6 +43,7 @@ type GetNotificationForPushRow struct {
 	CreatedAt     time.Time  `db:"created_at" json:"created_at"`
 	SubjectID     *uuid.UUID `db:"subject_id" json:"subject_id"`
 	Amount        *int64     `db:"amount" json:"amount"`
+	Detail        *string    `db:"detail" json:"detail"`
 	ActorName     *string    `db:"actor_name" json:"actor_name"`
 	TripTitle     *string    `db:"trip_title" json:"trip_title"`
 	TripCurrency  *string    `db:"trip_currency" json:"trip_currency"`
@@ -65,6 +66,7 @@ func (q *Queries) GetNotificationForPush(ctx context.Context, id uuid.UUID) (Get
 		&i.CreatedAt,
 		&i.SubjectID,
 		&i.Amount,
+		&i.Detail,
 		&i.ActorName,
 		&i.TripTitle,
 		&i.TripCurrency,
@@ -74,9 +76,9 @@ func (q *Queries) GetNotificationForPush(ctx context.Context, id uuid.UUID) (Get
 }
 
 const insertNotification = `-- name: InsertNotification :one
-INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id, amount)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, user_id, type, actor_id, trip_id, comment_id, rsvp_status, read, created_at, subject_id, amount
+INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id, amount, detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, user_id, type, actor_id, trip_id, comment_id, rsvp_status, read, created_at, subject_id, amount, detail
 `
 
 type InsertNotificationParams struct {
@@ -88,6 +90,7 @@ type InsertNotificationParams struct {
 	RsvpStatus *string    `db:"rsvp_status" json:"rsvp_status"`
 	SubjectID  *uuid.UUID `db:"subject_id" json:"subject_id"`
 	Amount     *int64     `db:"amount" json:"amount"`
+	Detail     *string    `db:"detail" json:"detail"`
 }
 
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (Notification, error) {
@@ -100,6 +103,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.RsvpStatus,
 		arg.SubjectID,
 		arg.Amount,
+		arg.Detail,
 	)
 	var i Notification
 	err := row.Scan(
@@ -114,12 +118,13 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		&i.CreatedAt,
 		&i.SubjectID,
 		&i.Amount,
+		&i.Detail,
 	)
 	return i, err
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT n.id, n.user_id, n.type, n.actor_id, n.trip_id, n.comment_id, n.rsvp_status, n.read, n.created_at, n.subject_id, n.amount, a.name AS actor_name, a.photo_url AS actor_photo_url, t.title AS trip_title,
+SELECT n.id, n.user_id, n.type, n.actor_id, n.trip_id, n.comment_id, n.rsvp_status, n.read, n.created_at, n.subject_id, n.amount, n.detail, a.name AS actor_name, a.photo_url AS actor_photo_url, t.title AS trip_title,
     t.currency AS trip_currency, t.start_date AS trip_start_date
 FROM notifications n
 LEFT JOIN users a ON a.id = n.actor_id
@@ -148,6 +153,7 @@ type ListNotificationsRow struct {
 	CreatedAt     time.Time  `db:"created_at" json:"created_at"`
 	SubjectID     *uuid.UUID `db:"subject_id" json:"subject_id"`
 	Amount        *int64     `db:"amount" json:"amount"`
+	Detail        *string    `db:"detail" json:"detail"`
 	ActorName     *string    `db:"actor_name" json:"actor_name"`
 	ActorPhotoUrl *string    `db:"actor_photo_url" json:"actor_photo_url"`
 	TripTitle     *string    `db:"trip_title" json:"trip_title"`
@@ -177,6 +183,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.CreatedAt,
 			&i.SubjectID,
 			&i.Amount,
+			&i.Detail,
 			&i.ActorName,
 			&i.ActorPhotoUrl,
 			&i.TripTitle,

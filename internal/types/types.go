@@ -727,7 +727,9 @@ type NotificationItem struct {
 	// settlement_confirmed), the RSVP (rsvp_request) or the invitation (trip_invite).
 	SubjectID *uuid.UUID `json:"subject_id,omitempty"`
 	// Money reminders (settle_reminder, pool_due): how much, in the trip currency's minor units.
-	Amount    *int64    `json:"amount,omitempty"`
+	Amount *int64 `json:"amount,omitempty"`
+	// budget_near / budget_over: the category ("" or absent for the whole trip's budget).
+	Detail    *string   `json:"detail,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	Read      bool      `json:"read"`
 }

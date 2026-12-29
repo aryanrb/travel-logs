@@ -123,6 +123,9 @@ func (s *TransportService) Create(ctx context.Context, tripID, userID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
+	if in.Expense != nil {
+		checkBudgets(ctx, s.q, tripID, userID)
+	}
 	return &created, nil
 }
 
@@ -172,7 +175,7 @@ func (s *TransportService) Update(ctx context.Context, tripID, id, userID uuid.U
 	if err := validateCoords(in.DestinationLat, in.DestinationLng); err != nil {
 		return err
 	}
-	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		expenseID, err := s.nestedExpenseID(ctx, qtx, tripID, userID, trip, in)
 		if err != nil {
 			return nil, err
@@ -202,6 +205,10 @@ func (s *TransportService) Update(ctx context.Context, tripID, id, userID uuid.U
 		return &activity{TripID: tripID, Action: "updated", SubjectType: "journey", SubjectID: &id,
 			Data: eventData{Title: journeyTitle(in.StartPoint, in.Destination, in.Type)}}, nil
 	})
+	if err == nil && in.Expense != nil {
+		checkBudgets(ctx, s.q, tripID, userID)
+	}
+	return err
 }
 
 func (s *TransportService) Delete(ctx context.Context, tripID, id, userID uuid.UUID) error {

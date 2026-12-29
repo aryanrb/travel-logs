@@ -69,9 +69,10 @@ includes `owner_name` (no email), `budget_amount` (or null), `category_budgets`
 unless only organising; `going`/`maybe`/`spots` come from the invite link (owner
 counted in `going` likewise) and are null when the trip has no active link.
 Destinations include `lat`/`lng`.
-Budget `category` must be one of: food, transport, accommodation, activities,
-shopping, groceries, entertainment, health, fees, other. 422 for invalid amounts,
-duplicate or unknown categories.
+Budget `category` must be one of: food, transportation, accommodation, activities,
+shopping, groceries, entertainment, health, tickets, miscellaneous (the names expenses are filed under).
+The old names `transport`, `fees` and `other` are still accepted and stored under the new ones.
+422 for invalid amounts, duplicate or unknown categories.
 
 **Trip create/update body:**
 ```json
@@ -249,7 +250,7 @@ since blocked (either direction) are hidden from the list.
 | `pool_due` | pool payers whose confirmed + pending payments don't cover their share | the day before the pool's `due_date`, once per due date. Carries `amount` (what's left). No actor. |
 | `todo_assigned` | the person a to-do is given to (not if they gave it to themselves) | on create, or when it's given to someone new while still open. Carries `subject_id` (the to-do) and `detail` (its title). |
 | `todo_due` | the person an open to-do is given to | the day before its `due_date`, once per due date (again if the date moves). Carries `subject_id` and `detail` (the title). No actor. |
-| `budget_near` | everyone going, except whoever saved the expense | spending reaches 90% of the trip budget or a category budget. Once per budget amount (changing a budget re-arms it). Carries `amount` (the budget) and, for a category budget, `detail` (the category as the app files expenses: `transport` → `transportation`, `fees` → `tickets`, `other` → `miscellaneous`). No actor. |
+| `budget_near` | everyone going, except whoever saved the expense | spending reaches 90% of the trip budget or a category budget. Once per budget amount (changing a budget re-arms it). Carries `amount` (the budget) and, for a category budget, `detail` (the category). No actor. |
 | `budget_over` | as `budget_near` | spending passes the budget; same once-per-amount rule (jumping straight past also uses up `budget_near`). |
 
 Reminders run hourly in-process, 08:00–20:00 in `REMINDER_TZ` (default `Asia/Kathmandu`), and on

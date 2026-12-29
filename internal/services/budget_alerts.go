@@ -16,19 +16,6 @@ import (
 // mean a second "nearly over" for the same budget.
 const budgetNearPercent = 90
 
-// budgetExpenseCategory maps a category budget's name to the expense category it covers. Budgets use a
-// fixed set (budgetCategories); the web app files expenses under its own names and maps these three
-// between the two (BUDGET_CATEGORY_TO_API in web/src/lib/api.ts).
-var budgetExpenseCategory = map[string]string{"transport": "transportation", "fees": "tickets", "other": "miscellaneous"}
-
-// budgetDisplayName is how a category budget is named in an alert: the name people see in the app.
-func budgetDisplayName(category string) string {
-	if c, ok := budgetExpenseCategory[category]; ok {
-		return c
-	}
-	return category
-}
-
 // budgetLevel says which alert spending has reached: "over", "near" or "" for neither.
 func budgetLevel(spent, budget int64) string {
 	switch {
@@ -81,7 +68,7 @@ func checkBudgets(ctx context.Context, q *models.Queries, tripID, actor uuid.UUI
 			spent[r.Category] = r.Total
 		}
 		for _, c := range cats {
-			checks = append(checks, check{c.Category, spent[c.Category] + spent[budgetExpenseCategory[c.Category]], c.Amount})
+			checks = append(checks, check{c.Category, spent[c.Category], c.Amount})
 		}
 	}
 
@@ -115,7 +102,7 @@ func checkBudgets(ctx context.Context, q *models.Queries, tripID, actor uuid.UUI
 		amount := c.budget
 		var detail *string
 		if c.scope != "" {
-			name := budgetDisplayName(c.scope)
+			name := c.scope
 			detail = &name
 		}
 		for _, u := range goers {

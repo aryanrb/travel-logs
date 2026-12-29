@@ -95,8 +95,8 @@ func TestBudgetAlerts(t *testing.T) {
 		t.Fatal("jumping past the budget must not also send near")
 	}
 
-	// A "transport" budget covers expenses the app files as "transportation", and is named that way.
-	e.exec("INSERT INTO trip_category_budgets (trip_id, category, amount) VALUES ($1, 'transport', 100)", trip)
+	// A category budget covers expenses filed under the same name.
+	e.exec("INSERT INTO trip_category_budgets (trip_id, category, amount) VALUES ($1, 'transportation', 100)", trip)
 	spend(owner, 150, "transportation")
 	rows, err = e.q.ListNotifications(e.ctx, models.ListNotificationsParams{UserID: collab, Lim: 100})
 	if err != nil {
@@ -109,9 +109,9 @@ func TestBudgetAlerts(t *testing.T) {
 		}
 	}
 	if !transport {
-		t.Fatal("transport budget should alert on transportation expenses, named as the app names them")
+		t.Fatal("transportation budget should alert on transportation expenses")
 	}
-	e.exec("DELETE FROM trip_category_budgets WHERE trip_id = $1 AND category = 'transport'", trip)
+	e.exec("DELETE FROM trip_category_budgets WHERE trip_id = $1 AND category = 'transportation'", trip)
 
 	// A new budget re-arms its alerts.
 	e.exec("UPDATE trips SET budget_amount = 1600 WHERE id = $1", trip)

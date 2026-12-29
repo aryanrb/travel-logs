@@ -13,3 +13,7 @@ CREATE TABLE trip_todos (
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX trip_todos_trip_idx ON trip_todos(trip_id);
+
+---- create above / drop below ----
+
+DROP TABLE trip_todos;

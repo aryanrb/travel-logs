@@ -15,3 +15,10 @@ ALTER TABLE trip_pools ADD COLUMN due_reminded_for date;
 
 -- What a money reminder was for, in the trip currency's minor units.
 ALTER TABLE notifications ADD COLUMN amount bigint;
+
+---- create above / drop below ----
+
+ALTER TABLE notifications DROP COLUMN amount;
+ALTER TABLE trip_pools DROP COLUMN due_reminded_for;
+ALTER TABLE trips DROP COLUMN start_reminded_for;
+DROP TABLE settle_reminders;

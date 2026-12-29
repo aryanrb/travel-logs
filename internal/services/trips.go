@@ -31,13 +31,25 @@ func currencyOr(c *string) string {
 	return "USD"
 }
 
-// budgetCategories is the fixed set a category budget may target. Expense
-// categories are free-form; budgets are constrained so a budget always maps to a
-// recognisable category.
+// budgetCategories is the fixed set a category budget may target: the same names expenses are filed
+// under, so a budget's spending is simply the total of its category.
 var budgetCategories = map[string]bool{
-	"food": true, "transport": true, "accommodation": true, "activities": true,
+	"food": true, "transportation": true, "accommodation": true, "activities": true,
 	"shopping": true, "groceries": true, "entertainment": true, "health": true,
-	"fees": true, "other": true,
+	"tickets": true, "miscellaneous": true,
+}
+
+// legacyBudgetCategory: names budgets used before migration 029. Still accepted from older app
+// versions and stored under the new name.
+var legacyBudgetCategory = map[string]string{"transport": "transportation", "fees": "tickets", "other": "miscellaneous"}
+
+// budgetCategoryName normalises a category budget's name as sent by a client.
+func budgetCategoryName(raw string) string {
+	cat := strings.ToLower(strings.TrimSpace(raw))
+	if c, ok := legacyBudgetCategory[cat]; ok {
+		return c
+	}
+	return cat
 }
 
 func toCategoryBudgets(rows []models.TripCategoryBudget) []types.CategoryBudget {
@@ -323,7 +335,7 @@ func (s *TripService) SetBudget(ctx context.Context, tripID, userID uuid.UUID, i
 	for _, cb := range in.CategoryBudgets {
 		if err := qtx.InsertCategoryBudget(ctx, models.InsertCategoryBudgetParams{
 			TripID:   tripID,
-			Category: strings.ToLower(strings.TrimSpace(cb.Category)),
+			Category: budgetCategoryName(cb.Category),
 			Amount:   cb.Amount,
 		}); err != nil {
 			return nil, apperror.FromDB(err)
@@ -347,7 +359,7 @@ func validateBudgetInput(in types.BudgetInput) error {
 	}
 	seen := map[string]bool{}
 	for _, cb := range in.CategoryBudgets {
-		cat := strings.ToLower(strings.TrimSpace(cb.Category))
+		cat := budgetCategoryName(cb.Category)
 		if cat == "" {
 			return apperror.UnprocessableEntity("category is required")
 		}

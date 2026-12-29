@@ -8,3 +8,7 @@ CREATE TABLE usage_events (
     PRIMARY KEY (event, trip_id)
 );
 CREATE INDEX usage_events_created_idx ON usage_events(created_at);
+
+---- create above / drop below ----
+
+DROP TABLE usage_events;

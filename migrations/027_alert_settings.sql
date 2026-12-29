@@ -9,3 +9,8 @@ CREATE TABLE push_muted_trips (
     trip_id uuid NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
     PRIMARY KEY (user_id, trip_id)
 );
+
+---- create above / drop below ----
+
+DROP TABLE push_muted_trips;
+DROP TABLE push_muted_types;

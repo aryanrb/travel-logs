@@ -11,3 +11,8 @@ CREATE TABLE budget_alerts (
 
 -- Free-form detail a notification needs for its wording (a budget alert's category).
 ALTER TABLE notifications ADD COLUMN detail text;
+
+---- create above / drop below ----
+
+ALTER TABLE notifications DROP COLUMN detail;
+DROP TABLE budget_alerts;

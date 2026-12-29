@@ -39,3 +39,14 @@ WHERE t.archived_at IS NULL AND tp.due_date = sqlc.arg(tomorrow)::date
 -- name: ClaimPoolDueReminder :execrows
 UPDATE trip_pools SET due_reminded_for = due_date
 WHERE trip_id = sqlc.arg(trip_id) AND due_reminded_for IS DISTINCT FROM due_date;
+
+-- name: TodosDue :many
+-- Open to-dos given to someone, due tomorrow, not yet reminded for that date, on unarchived trips.
+SELECT td.id, td.trip_id, td.title, td.assignee_id::uuid AS assignee_id FROM trip_todos td
+JOIN trips t ON t.id = td.trip_id
+WHERE t.archived_at IS NULL AND td.done_at IS NULL AND td.assignee_id IS NOT NULL
+  AND td.due_date = sqlc.arg(tomorrow)::date AND td.due_reminded_for IS DISTINCT FROM td.due_date;
+
+-- name: ClaimTodoDueReminder :execrows
+UPDATE trip_todos SET due_reminded_for = due_date
+WHERE id = sqlc.arg(id) AND due_reminded_for IS DISTINCT FROM due_date;

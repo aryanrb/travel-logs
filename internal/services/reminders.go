@@ -39,6 +39,7 @@ type ReminderCounts struct {
 	Settle   int  `json:"settle"`
 	Starting int  `json:"starting"`
 	PoolDue  int  `json:"pool_due"`
+	TodoDue  int  `json:"todo_due"`
 	Quiet    bool `json:"quiet,omitempty"` // outside sending hours: nothing was checked
 }
 
@@ -96,7 +97,32 @@ func (s *RemindersService) Run(ctx context.Context, now time.Time) (ReminderCoun
 	if c.Settle, err = s.settleUp(ctx, today); err != nil {
 		return c, err
 	}
+	if c.TodoDue, err = s.todosDue(ctx, tomorrow); err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+// todosDue tells whoever a to-do is given to that it's due tomorrow, once per due date.
+func (s *RemindersService) todosDue(ctx context.Context, tomorrow time.Time) (int, error) {
+	todos, err := s.q.TodosDue(ctx, tomorrow)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, td := range todos {
+		claimed, err := s.q.ClaimTodoDueReminder(ctx, td.ID)
+		if err != nil {
+			return n, err
+		}
+		if claimed == 0 {
+			continue
+		}
+		title := td.Title
+		notify(ctx, s.q, notifyParams{UserID: td.AssigneeID, Type: "todo_due", TripID: &td.TripID, SubjectID: &td.ID, Detail: &title})
+		n++
+	}
+	return n, nil
 }
 
 func (s *RemindersService) tripsStarting(ctx context.Context, today, tomorrow time.Time) (int, error) {

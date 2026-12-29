@@ -248,13 +248,14 @@ since blocked (either direction) are hidden from the list.
 | `trip_starting` | accepted members, and the owner unless only organising | the day before `start_date` (or on the day if missed); again if the date moves. No actor. |
 | `pool_due` | pool payers whose confirmed + pending payments don't cover their share | the day before the pool's `due_date`, once per due date. Carries `amount` (what's left). No actor. |
 | `todo_assigned` | the person a to-do is given to (not if they gave it to themselves) | on create, or when it's given to someone new while still open. Carries `subject_id` (the to-do) and `detail` (its title). |
+| `todo_due` | the person an open to-do is given to | the day before its `due_date`, once per due date (again if the date moves). Carries `subject_id` and `detail` (the title). No actor. |
 | `budget_near` | everyone going, except whoever saved the expense | spending reaches 90% of the trip budget or a category budget. Once per budget amount (changing a budget re-arms it). Carries `amount` (the budget) and, for a category budget, `detail` (the category as the app files expenses: `transport` → `transportation`, `fees` → `tickets`, `other` → `miscellaneous`). No actor. |
 | `budget_over` | as `budget_near` | spending passes the budget; same once-per-amount rule (jumping straight past also uses up `budget_near`). |
 
 Reminders run hourly in-process, 08:00–20:00 in `REMINDER_TZ` (default `Asia/Kathmandu`), and on
 `POST /v1/internal/reminders` with header `X-Cron-Secret: $CRON_SECRET` (for hosts that sleep when
 idle; **404** unless `CRON_SECRET` is set, **401** for a wrong secret). Returns
-`{settle, starting, pool_due, quiet?}`. Each reminder is claimed in the database first, so overlapping
+`{settle, starting, pool_due, todo_due, quiet?}`. Each reminder is claimed in the database first, so overlapping
 runs never send one twice. Money reminders carry `amount` (minor units) and the notification's
 `trip` includes `currency` and `start_date` for wording.
 | `settlement_pending` | receiver (or the owner, for someone without an account) | a repayment waits for them to confirm it |

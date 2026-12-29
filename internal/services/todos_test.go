@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -123,5 +124,61 @@ func TestPushMessageTodo(t *testing.T) {
 	n := models.GetNotificationForPushRow{ID: uuid.New(), Type: "todo_assigned", TripID: &trip, TripTitle: strp("Mardi"), ActorName: strp("Sita"), Detail: strp("Permits")}
 	if got, _ := pushMessage(n); got.Body != "Sita gave you “Permits” for Mardi." || got.URL != "/trips/"+trip.String()+"/todos" {
 		t.Errorf("todo_assigned: %+v", got)
+	}
+}
+
+func TestTodoDueReminder(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewTodoService()
+	owner, collab := e.user("owner"), e.user("collab")
+	trip := e.trip(owner, "Mardi", nil, nil)
+	e.participant(trip, collab, "collaborator", "accepted")
+	tomorrow := types.Date(localDay(time.Now()).AddDate(0, 0, 1))
+	later := types.Date(localDay(time.Now()).AddDate(0, 0, 5))
+
+	due, err := svc.Create(e.ctx, trip, owner, types.TodoInput{Title: "Permits", AssigneeID: uptr(collab), DueDate: &tomorrow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(e.ctx, trip, owner, types.TodoInput{Title: "Later", AssigneeID: uptr(collab), DueDate: &later}); err != nil {
+		t.Fatal(err)
+	}
+	done, err := svc.Create(e.ctx, trip, owner, types.TodoInput{Title: "Done already", AssigneeID: uptr(collab), DueDate: &tomorrow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetDone(e.ctx, trip, done.ID, collab, true); err != nil {
+		t.Fatal(err)
+	}
+
+	rem := NewRemindersService()
+	for i := 0; i < 2; i++ { // the second run finds it already sent
+		if _, err := rem.Run(e.ctx, noonToday()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := e.q.ListNotifications(e.ctx, models.ListNotificationsParams{UserID: collab, Lim: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows {
+		if r.Type == "todo_due" {
+			got = append(got, *r.Detail)
+			if r.SubjectID == nil || *r.SubjectID != due.ID {
+				t.Errorf("subject = %v", r.SubjectID)
+			}
+		}
+	}
+	if len(got) != 1 || got[0] != "Permits" {
+		t.Fatalf("todo_due = %v, want one for Permits", got)
+	}
+}
+
+func TestPushMessageTodoDue(t *testing.T) {
+	trip := uuid.New()
+	n := models.GetNotificationForPushRow{ID: uuid.New(), Type: "todo_due", TripID: &trip, TripTitle: strp("Mardi"), Detail: strp("Permits")}
+	if got, _ := pushMessage(n); got.Body != "“Permits” is due tomorrow for Mardi." || got.URL != "/trips/"+trip.String()+"/todos" {
+		t.Errorf("todo_due: %+v", got)
 	}
 }

@@ -54,6 +54,19 @@ func (q *Queries) ClaimSettleReminder(ctx context.Context, arg ClaimSettleRemind
 	return result.RowsAffected(), nil
 }
 
+const claimTodoDueReminder = `-- name: ClaimTodoDueReminder :execrows
+UPDATE trip_todos SET due_reminded_for = due_date
+WHERE id = $1 AND due_reminded_for IS DISTINCT FROM due_date
+`
+
+func (q *Queries) ClaimTodoDueReminder(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, claimTodoDueReminder, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimTripStartReminder = `-- name: ClaimTripStartReminder :execrows
 UPDATE trips SET start_reminded_for = start_date
 WHERE id = $1 AND start_reminded_for IS DISTINCT FROM start_date
@@ -90,6 +103,46 @@ func (q *Queries) PoolsDue(ctx context.Context, tomorrow time.Time) ([]PoolsDueR
 	for rows.Next() {
 		var i PoolsDueRow
 		if err := rows.Scan(&i.TripID, &i.PerPerson); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const todosDue = `-- name: TodosDue :many
+SELECT td.id, td.trip_id, td.title, td.assignee_id::uuid AS assignee_id FROM trip_todos td
+JOIN trips t ON t.id = td.trip_id
+WHERE t.archived_at IS NULL AND td.done_at IS NULL AND td.assignee_id IS NOT NULL
+  AND td.due_date = $1::date AND td.due_reminded_for IS DISTINCT FROM td.due_date
+`
+
+type TodosDueRow struct {
+	ID         uuid.UUID `db:"id" json:"id"`
+	TripID     uuid.UUID `db:"trip_id" json:"trip_id"`
+	Title      string    `db:"title" json:"title"`
+	AssigneeID uuid.UUID `db:"assignee_id" json:"assignee_id"`
+}
+
+// Open to-dos given to someone, due tomorrow, not yet reminded for that date, on unarchived trips.
+func (q *Queries) TodosDue(ctx context.Context, tomorrow time.Time) ([]TodosDueRow, error) {
+	rows, err := q.db.Query(ctx, todosDue, tomorrow)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TodosDueRow{}
+	for rows.Next() {
+		var i TodosDueRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TripID,
+			&i.Title,
+			&i.AssigneeID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

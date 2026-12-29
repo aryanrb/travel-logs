@@ -31,6 +31,7 @@ type Querier interface {
 	// Records a settle-up reminder if one is due: none yet, or fewer than max_sent and the last is old enough.
 	// 1 row means the caller should send it; 0 means not now.
 	ClaimSettleReminder(ctx context.Context, arg ClaimSettleReminderParams) (int64, error)
+	ClaimTodoDueReminder(ctx context.Context, id uuid.UUID) (int64, error)
 	ClaimTripStartReminder(ctx context.Context, id uuid.UUID) (int64, error)
 	ClosePendingAppeals(ctx context.Context, arg ClosePendingAppealsParams) error
 	ConfirmSettlement(ctx context.Context, id uuid.UUID) error
@@ -263,6 +264,8 @@ type Querier interface {
 	SetUserRestriction(ctx context.Context, arg SetUserRestrictionParams) error
 	// The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
 	SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error
+	// Open to-dos given to someone, due tomorrow, not yet reminded for that date, on unarchived trips.
+	TodosDue(ctx context.Context, tomorrow time.Time) ([]TodosDueRow, error)
 	TotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	TransportBreakdown(ctx context.Context, tripID uuid.UUID) ([]TransportBreakdownRow, error)
 	// Everyone going: accepted members of any role, and the owner unless only organising.

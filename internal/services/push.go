@@ -227,6 +227,12 @@ func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
 			task = "“" + *n.Detail + "”"
 		}
 		body, url = fmt.Sprintf("%s gave you %s for %s.", who, task, trip), tripPath("/todos")
+	case "todo_due":
+		task := "A to-do"
+		if n.Detail != nil && *n.Detail != "" {
+			task = "“" + *n.Detail + "”"
+		}
+		body, url = fmt.Sprintf("%s is due tomorrow for %s.", task, trip), tripPath("/todos")
 	case "budget_near", "budget_over":
 		budget := "budget"
 		if n.Detail != nil && *n.Detail != "" {

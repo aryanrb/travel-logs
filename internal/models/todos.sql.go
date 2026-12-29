@@ -22,7 +22,7 @@ func (q *Queries) DeleteTodo(ctx context.Context, id uuid.UUID) error {
 }
 
 const getTodo = `-- name: GetTodo :one
-SELECT id, trip_id, title, assignee_id, due_date, done_at, done_by, created_by, created_at, updated_at FROM trip_todos WHERE id = $1 AND trip_id = $2
+SELECT id, trip_id, title, assignee_id, due_date, done_at, done_by, created_by, created_at, updated_at, due_reminded_for FROM trip_todos WHERE id = $1 AND trip_id = $2
 `
 
 type GetTodoParams struct {
@@ -44,6 +44,7 @@ func (q *Queries) GetTodo(ctx context.Context, arg GetTodoParams) (TripTodo, err
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DueRemindedFor,
 	)
 	return i, err
 }
@@ -51,7 +52,7 @@ func (q *Queries) GetTodo(ctx context.Context, arg GetTodoParams) (TripTodo, err
 const insertTodo = `-- name: InsertTodo :one
 INSERT INTO trip_todos (trip_id, title, assignee_id, due_date, created_by)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, trip_id, title, assignee_id, due_date, done_at, done_by, created_by, created_at, updated_at
+RETURNING id, trip_id, title, assignee_id, due_date, done_at, done_by, created_by, created_at, updated_at, due_reminded_for
 `
 
 type InsertTodoParams struct {
@@ -82,6 +83,7 @@ func (q *Queries) InsertTodo(ctx context.Context, arg InsertTodoParams) (TripTod
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DueRemindedFor,
 	)
 	return i, err
 }
@@ -105,7 +107,7 @@ func (q *Queries) IsTripMember(ctx context.Context, arg IsTripMemberParams) (boo
 }
 
 const listTodos = `-- name: ListTodos :many
-SELECT td.id, td.trip_id, td.title, td.assignee_id, td.due_date, td.done_at, td.done_by, td.created_by, td.created_at, td.updated_at, a.name AS assignee_name, a.photo_url AS assignee_photo_url
+SELECT td.id, td.trip_id, td.title, td.assignee_id, td.due_date, td.done_at, td.done_by, td.created_by, td.created_at, td.updated_at, td.due_reminded_for, a.name AS assignee_name, a.photo_url AS assignee_photo_url
 FROM trip_todos td
 LEFT JOIN users a ON a.id = td.assignee_id
 WHERE td.trip_id = $1
@@ -123,6 +125,7 @@ type ListTodosRow struct {
 	CreatedBy        *uuid.UUID `db:"created_by" json:"created_by"`
 	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt        time.Time  `db:"updated_at" json:"updated_at"`
+	DueRemindedFor   *time.Time `db:"due_reminded_for" json:"due_reminded_for"`
 	AssigneeName     *string    `db:"assignee_name" json:"assignee_name"`
 	AssigneePhotoUrl *string    `db:"assignee_photo_url" json:"assignee_photo_url"`
 }
@@ -148,6 +151,7 @@ func (q *Queries) ListTodos(ctx context.Context, tripID uuid.UUID) ([]ListTodosR
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DueRemindedFor,
 			&i.AssigneeName,
 			&i.AssigneePhotoUrl,
 		); err != nil {

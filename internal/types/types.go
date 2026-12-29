@@ -1004,3 +1004,24 @@ type Todo struct {
 	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 }
+
+// ─── Usage (moderators) ─────────────────────────────────────────────────────
+
+type UsageCount struct {
+	Event      string `json:"event"`
+	Total      int64  `json:"total"`
+	Last7Days  int64  `json:"last_7_days"`
+	Last30Days int64  `json:"last_30_days"`
+}
+
+// UsageStep: of the trips that had From, how many went on to have To.
+type UsageStep struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Count int64  `json:"count"`
+}
+
+type UsageReport struct {
+	Events []UsageCount `json:"events"`
+	Funnel []UsageStep  `json:"funnel"`
+}

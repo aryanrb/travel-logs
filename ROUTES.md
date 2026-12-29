@@ -569,6 +569,13 @@ on every expense response.
 
 ## Nested expense on entries & journeys
 
+**Usage (moderators).** `GET /v1/mod/usage` returns `{events: [{event, total, last_7_days, last_30_days}],
+funnel: [{from, to, count}]}`. Events are product milestones, each recorded at most once per trip and
+holding only the event name, the trip id and the time (no user, no content): `trip_created`,
+`trip_copied` (the new trip), `first_planned_activity`, `first_todo`, `pool_started`, `first_expense`,
+`first_settlement`, `trip_settled` (nobody with an account owes anything; pending repayments count),
+`trip_published`. A funnel step counts trips that reached `from` and later also `to`.
+
 **To-dos.** `GET /v1/trips/:id/todos` (any member) lists the trip's shared to-do list, open items
 first (soonest `due_date`, then oldest), done ones after. `POST` (collaborator+) takes
 `{title, assignee_id?, due_date?}`: the title is 1–200 characters and the assignee must be the owner

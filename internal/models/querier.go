@@ -239,6 +239,7 @@ type Querier interface {
 	PublicTotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Going includes the owner unless they're only organising.
 	RSVPCounts(ctx context.Context, tripID uuid.UUID) (RSVPCountsRow, error)
+	RecordUsage(ctx context.Context, arg RecordUsageParams) error
 	ReplaceExpensePayer(ctx context.Context, arg ReplaceExpensePayerParams) error
 	ResetInviteLinkToken(ctx context.Context, arg ResetInviteLinkTokenParams) (InviteLink, error)
 	// Revokes a user's access to a trip (RSVP changed away from Going / reply removed).
@@ -307,6 +308,9 @@ type Querier interface {
 	// RSVP Going/Maybe grants accepted access with the given role, creating or
 	// reactivating the (trip, user) participant row.
 	UpsertRSVPParticipant(ctx context.Context, arg UpsertRSVPParticipantParams) error
+	UsageCounts(ctx context.Context) ([]UsageCountsRow, error)
+	// Of the trips that had `first_event`, how many went on to have `then_event`.
+	UsageFollowedBy(ctx context.Context, arg UsageFollowedByParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

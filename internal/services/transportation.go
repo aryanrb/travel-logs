@@ -124,7 +124,7 @@ func (s *TransportService) Create(ctx context.Context, tripID, userID uuid.UUID,
 		return nil, err
 	}
 	if in.Expense != nil {
-		checkBudgets(ctx, s.q, tripID, userID)
+		afterExpenseSaved(ctx, s.q, tripID, userID)
 	}
 	return &created, nil
 }
@@ -206,7 +206,7 @@ func (s *TransportService) Update(ctx context.Context, tripID, id, userID uuid.U
 			Data: eventData{Title: journeyTitle(in.StartPoint, in.Destination, in.Type)}}, nil
 	})
 	if err == nil && in.Expense != nil {
-		checkBudgets(ctx, s.q, tripID, userID)
+		afterExpenseSaved(ctx, s.q, tripID, userID)
 	}
 	return err
 }

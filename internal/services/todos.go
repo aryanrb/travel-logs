@@ -105,6 +105,7 @@ func (s *TodoService) Create(ctx context.Context, tripID, userID uuid.UUID, in t
 	if in.AssigneeID != nil {
 		notify(ctx, s.q, notifyParams{UserID: *in.AssigneeID, Type: "todo_assigned", ActorID: &uid, TripID: &tripID, SubjectID: &row.ID, Detail: &in.Title})
 	}
+	recordUsage(ctx, s.q, usageTodoAdded, tripID)
 	return s.get(ctx, tripID, row.ID)
 }
 

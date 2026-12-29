@@ -358,7 +358,7 @@ func (s *ExpenseService) Create(ctx context.Context, tripID, userID uuid.UUID, i
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.Internal("could not save expense")
 	}
-	checkBudgets(ctx, s.q, tripID, userID)
+	afterExpenseSaved(ctx, s.q, tripID, userID)
 	return s.buildResponse(ctx, exp)
 }
 
@@ -500,7 +500,7 @@ func (s *ExpenseService) Update(ctx context.Context, tripID, expenseID, userID u
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.Internal("could not update expense")
 	}
-	checkBudgets(ctx, s.q, tripID, userID)
+	afterExpenseSaved(ctx, s.q, tripID, userID)
 	updated, err := s.q.GetExpense(ctx, expenseID)
 	if err != nil {
 		return nil, apperror.FromDB(err)

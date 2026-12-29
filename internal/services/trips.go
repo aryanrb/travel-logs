@@ -131,6 +131,7 @@ func (s *TripService) Create(ctx context.Context, userID uuid.UUID, in types.Tri
 	if in.StartLat == nil && trip.StartLocation != nil {
 		go geocodeTripStart(trip.ID, *trip.StartLocation)
 	}
+	recordUsage(ctx, s.q, usageTripCreated, trip.ID)
 	return s.tripResponse(ctx, trip)
 }
 
@@ -368,9 +369,15 @@ func (s *TripService) SetPublic(ctx context.Context, tripID, userID uuid.UUID, i
 	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
 		return err
 	}
-	return apperror.FromDBOrNil(s.q.SetTripPublic(ctx, models.SetTripPublicParams{
+	if err := s.q.SetTripPublic(ctx, models.SetTripPublicParams{
 		IsPublic: isPublic, ShowCostsPublic: showCostsPublic, ID: tripID,
-	}))
+	}); err != nil {
+		return apperror.FromDB(err)
+	}
+	if isPublic {
+		recordUsage(ctx, s.q, usageTripPublished, tripID)
+	}
+	return nil
 }
 
 func (s *TripService) Archive(ctx context.Context, tripID, userID uuid.UUID) error {

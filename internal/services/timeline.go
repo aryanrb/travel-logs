@@ -102,7 +102,10 @@ func (s *TimelineService) CreateEntry(ctx context.Context, tripID, userID uuid.U
 		return nil, err
 	}
 	if in.Expense != nil {
-		checkBudgets(ctx, s.q, tripID, userID)
+		afterExpenseSaved(ctx, s.q, tripID, userID)
+	}
+	if created.Planned {
+		recordUsage(ctx, s.q, usagePlanAdded, tripID)
 	}
 	return &created, nil
 }
@@ -170,7 +173,7 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 			Data: eventData{Title: in.Title}}, nil
 	})
 	if err == nil && in.Expense != nil {
-		checkBudgets(ctx, s.q, tripID, userID)
+		afterExpenseSaved(ctx, s.q, tripID, userID)
 	}
 	return err
 }

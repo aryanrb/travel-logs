@@ -101,6 +101,7 @@ func Load(router *echo.Group) {
 
 	// Moderators only (is_moderator is switched on by hand in the database)
 	m := p.Group("/mod", auth.RequireModerator(users.Status))
+	m.GET("/usage", handlers.NewUsageHandler().Report)
 	m.GET("/reports", mod.Reports)
 	m.POST("/reports/:id/resolve", mod.Resolve)
 	m.GET("/latest", mod.Latest)

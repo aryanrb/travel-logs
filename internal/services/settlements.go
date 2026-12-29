@@ -278,6 +278,7 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 		}
 		notify(ctx, s.q, notifyParams{UserID: recipient, Type: "settlement_pending", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
 	}
+	afterRepayment(ctx, s.q, tripID)
 	return &st, nil
 }
 
@@ -315,6 +316,7 @@ func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, u
 	if st.FromUserID != nil {
 		notify(ctx, s.q, notifyParams{UserID: *st.FromUserID, Type: "settlement_confirmed", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
 	}
+	afterRepayment(ctx, s.q, tripID)
 	return nil
 }
 

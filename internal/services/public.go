@@ -638,6 +638,7 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.Internal("could not copy trip")
 	}
+	recordUsage(ctx, s.q, usageTripCopied, trip.ID)
 	return &trip, nil
 }
 

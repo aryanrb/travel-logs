@@ -365,6 +365,12 @@ type TripTodo struct {
 	UpdatedAt  time.Time  `db:"updated_at" json:"updated_at"`
 }
 
+type UsageEvent struct {
+	Event     string    `db:"event" json:"event"`
+	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 type User struct {
 	ID                  uuid.UUID  `db:"id" json:"id"`
 	Email               string     `db:"email" json:"email"`

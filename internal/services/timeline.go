@@ -67,19 +67,24 @@ func (s *TimelineService) CreateEntry(ctx context.Context, tripID, userID uuid.U
 	if err := validateCoords(in.Lat, in.Lng); err != nil {
 		return nil, err
 	}
+	if err := validateEstimate(in.EstimatedCost); err != nil {
+		return nil, err
+	}
 
 	var created models.TimelineEntry
 	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		e, err := qtx.InsertEntry(ctx, models.InsertEntryParams{
-			TripID:      tripID,
-			Title:       in.Title,
-			Description: in.Description,
-			EntryDate:   in.EntryDate.Time(),
-			EntryTime:   in.EntryTime,
-			Location:    in.Location,
-			Lat:         in.Lat,
-			Lng:         in.Lng,
-			CreatedBy:   userID,
+			TripID:        tripID,
+			Title:         in.Title,
+			Description:   in.Description,
+			EntryDate:     in.EntryDate.Time(),
+			EntryTime:     in.EntryTime,
+			Location:      in.Location,
+			Lat:           in.Lat,
+			Lng:           in.Lng,
+			CreatedBy:     userID,
+			Planned:       in.Planned != nil && *in.Planned,
+			EstimatedCost: in.EstimatedCost,
 		})
 		if err != nil {
 			return nil, apperror.FromDB(err)
@@ -131,6 +136,9 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 	if err := validateCoords(in.Lat, in.Lng); err != nil {
 		return err
 	}
+	if err := validateEstimate(in.EstimatedCost); err != nil {
+		return err
+	}
 	uid := userID
 	params := models.UpdateEntryParams{
 		Title:          in.Title,
@@ -142,6 +150,9 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 		Lng:            in.Lng,
 		LastModifiedBy: &uid,
 		ID:             entryID,
+		SetPlan:        in.Planned != nil,
+		Planned:        in.Planned != nil && *in.Planned,
+		EstimatedCost:  in.EstimatedCost,
 	}
 	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		if err := qtx.UpdateEntry(ctx, params); err != nil {
@@ -262,4 +273,12 @@ func (s *TimelineService) DeletePhoto(ctx context.Context, tripID, photoID, user
 		return &activity{TripID: tripID, Action: "deleted", SubjectType: "photo", SubjectID: &p.ID,
 			Data: eventData{Title: photoTitle(p)}}, nil
 	})
+}
+
+// validateEstimate checks a planned activity's estimated cost: positive when given.
+func validateEstimate(v *int64) error {
+	if v != nil && *v <= 0 {
+		return apperror.UnprocessableEntity("estimated_cost must be greater than zero")
+	}
+	return nil
 }

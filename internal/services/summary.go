@@ -67,7 +67,7 @@ func (s *SummaryService) Get(ctx context.Context, tripID, userID uuid.UUID) (*ty
 		EndDate:           trip.EndDate,
 		TravelDays:        travelDays(trip),
 		Destinations:      dests,
-		TimelineEntries:   len(entries),
+		TimelineEntries:   countDone(entries),
 		Photos:            photos,
 		TotalExpenses:     total,
 		CategoryBreakdown: cats,
@@ -86,4 +86,15 @@ func travelDays(t models.Trip) int {
 		return 0
 	}
 	return d
+}
+
+// countDone counts activities that happened, leaving out ones still planned.
+func countDone(entries []models.TimelineEntry) int {
+	n := 0
+	for _, e := range entries {
+		if !e.Planned {
+			n++
+		}
+	}
+	return n
 }

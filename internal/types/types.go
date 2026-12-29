@@ -235,6 +235,10 @@ type EntryInput struct {
 	Lat         *float64      `json:"lat"`
 	Lng         *float64      `json:"lng"`
 	Expense     *ExpenseInput `json:"expense"` // optional: create an expense linked to this entry in the same tx
+	// Part of the plan, not done yet. On update, planned and estimated_cost change only when
+	// planned is sent (then a missing estimated_cost clears it).
+	Planned       *bool  `json:"planned"`
+	EstimatedCost *int64 `json:"estimated_cost"` // minor units, > 0; only an estimate, never an expense
 }
 
 type PhotoInput struct {

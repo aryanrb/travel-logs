@@ -566,6 +566,13 @@ on every expense response.
 
 ## Nested expense on entries & journeys
 
+**Planned activities.** Entries take `planned` (bool) and `estimated_cost` (minor units, > 0) and
+return both. A planned entry is part of the plan, not done yet; its estimate is never an expense and
+never touches balances. On `PUT`, the two change only when `planned` is sent (a missing
+`estimated_cost` then clears it), so older clients' edits keep the plan. Planned entries are left out
+of the public trip page, the summary's `timeline_entries` count, and copies. Copying a public trip makes
+its activities planned (without estimates: per-activity costs aren't public).
+
 `POST`/`PUT` on `/entries` and `/transportation` accept an optional `expense`
 object (same shape/validation as the expense body). For entries the expense is
 created with `entry_id` = the entry. For journeys the expense is created first and

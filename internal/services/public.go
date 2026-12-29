@@ -440,13 +440,17 @@ func (s *PublicService) GetTrip(ctx context.Context, tripID uuid.UUID, viewerID 
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	entries := make([]types.PublicEntry, len(rawEntries))
-	for i, e := range rawEntries {
-		entries[i] = types.PublicEntry{
+	// Plans that never happened aren't part of the published trip.
+	entries := make([]types.PublicEntry, 0, len(rawEntries))
+	for _, e := range rawEntries {
+		if e.Planned {
+			continue
+		}
+		entries = append(entries, types.PublicEntry{
 			ID: e.ID, Title: e.Title, Description: e.Description,
 			EntryDate: types.Date(e.EntryDate), EntryTime: e.EntryTime, Location: e.Location,
 			Lat: e.Lat, Lng: e.Lng,
-		}
+		})
 	}
 
 	rawTrans, err := s.q.ListTransport(ctx, tripID)
@@ -575,14 +579,20 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 		}
 	}
 
-	// Remap source entry ids → new entry ids so copied journeys point at copies.
+	// Remap source entry ids → new entry ids so copied journeys point at copies. The copy is a plan:
+	// its activities start planned (without estimates: per-activity costs aren't public). The source's
+	// own unfinished plans aren't public, so they aren't copied.
 	entryMap := make(map[uuid.UUID]uuid.UUID, len(entries))
 	for _, e := range entries {
+		if e.Planned {
+			continue
+		}
 		ne, err := qtx.InsertEntry(ctx, models.InsertEntryParams{
 			TripID: trip.ID, Title: e.Title, Description: e.Description,
 			EntryDate: shiftTime(e.EntryDate, delta), EntryTime: e.EntryTime, Location: e.Location,
 			Lat: e.Lat, Lng: e.Lng,
 			CreatedBy: callerID,
+			Planned:   true,
 		})
 		if err != nil {
 			return nil, apperror.FromDB(err)

@@ -218,6 +218,8 @@ type TimelineEntry struct {
 	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
 	Lat            *float64   `db:"lat" json:"lat"`
 	Lng            *float64   `db:"lng" json:"lng"`
+	Planned        bool       `db:"planned" json:"planned"`
+	EstimatedCost  *int64     `db:"estimated_cost" json:"estimated_cost"`
 }
 
 type Transportation struct {

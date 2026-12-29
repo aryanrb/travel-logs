@@ -294,3 +294,94 @@ func (s *ParticipantService) Remove(ctx context.Context, tripID, participantID, 
 			Data: eventData{Title: participantTitle(ctx, qtx, p)}}, nil
 	})
 }
+
+// Replace hands a member's money records on this trip to another account, for
+// someone who rejoined with a new account: the expenses they paid, their shares
+// (added together where both accounts share one cost), repayments and the pool
+// collector role. The old account is then removed from the trip. Owner only; all
+// or nothing. Balances stay the same, only who holds them changes.
+func (s *ParticipantService) Replace(ctx context.Context, tripID, participantID, userID, toUserID uuid.UUID) (*types.ReplaceMemberResult, error) {
+	trip, err := requireOwner(ctx, s.q, tripID, userID)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.participantInTrip(ctx, participantID, tripID)
+	if err != nil {
+		return nil, err
+	}
+	if p.UserID == nil || p.Status == "pending" {
+		return nil, apperror.BadRequest("they haven't joined this trip, so there's nothing to move")
+	}
+	from := *p.UserID
+	if from == toUserID {
+		return nil, apperror.BadRequest("choose a different account to move their records to")
+	}
+	if toUserID != trip.OwnerID {
+		to, err := s.q.GetParticipantByTripUser(ctx, models.GetParticipantByTripUserParams{TripID: tripID, UserID: &toUserID})
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && to.Status != "accepted") {
+			return nil, apperror.BadRequest("the new account must be on this trip")
+		}
+		if err != nil {
+			return nil, apperror.FromDB(err)
+		}
+	}
+
+	f, t := &from, &toUserID
+	res := &types.ReplaceMemberResult{}
+	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+		n, err := qtx.CountTripMoneyRows(ctx, models.CountTripMoneyRowsParams{TripID: tripID, UserID: f})
+		if err != nil {
+			return nil, apperror.FromDB(err)
+		}
+		res.ExpensesPaid, res.Shares, res.Settlements, res.PoolCollector = n.Paid, n.Shares, n.Settlements, n.Pools > 0
+
+		steps := []func() error{
+			func() error {
+				return qtx.ReplaceExpensePayer(ctx, models.ReplaceExpensePayerParams{TripID: tripID, FromUserID: f, ToUserID: t})
+			},
+			func() error {
+				return qtx.MarkSharedByBothCustom(ctx, models.MarkSharedByBothCustomParams{TripID: tripID, FromUserID: f, ToUserID: t})
+			},
+			func() error {
+				return qtx.AddSharesSharedByBoth(ctx, models.AddSharesSharedByBothParams{TripID: tripID, FromUserID: f, ToUserID: t})
+			},
+			func() error {
+				return qtx.DeleteSharesSharedByBoth(ctx, models.DeleteSharesSharedByBothParams{TripID: tripID, FromUserID: f, ToUserID: t})
+			},
+			func() error {
+				return qtx.MoveShares(ctx, models.MoveSharesParams{TripID: tripID, FromUserID: f, ToUserID: t})
+			},
+			func() error {
+				return qtx.MoveSettlementsFrom(ctx, models.MoveSettlementsFromParams{TripID: tripID, FromUserID: f, ToUserID: t})
+			},
+			func() error {
+				return qtx.MoveSettlementsTo(ctx, models.MoveSettlementsToParams{TripID: tripID, FromUserID: f, ToUserID: t})
+			},
+			func() (err error) {
+				res.SettlementsRemoved, err = qtx.DeleteSelfSettlements(ctx, models.DeleteSelfSettlementsParams{TripID: tripID, UserID: t})
+				return err
+			},
+			func() error {
+				return qtx.MovePoolCollector(ctx, models.MovePoolCollectorParams{TripID: tripID, FromUserID: from, ToUserID: toUserID})
+			},
+			func() error {
+				return qtx.SetParticipantStatus(ctx, models.SetParticipantStatusParams{Status: "revoked", ID: participantID, TripID: tripID})
+			},
+		}
+		for _, step := range steps {
+			if err := step(); err != nil {
+				return nil, apperror.FromDB(err)
+			}
+		}
+		toName := "another account"
+		if u, err := qtx.GetUserByID(ctx, toUserID); err == nil {
+			toName = u.Name
+		}
+		return &activity{TripID: tripID, Action: "updated", SubjectType: "participant", SubjectID: p.UserID,
+			Data: eventData{Title: participantTitle(ctx, qtx, p) + " → " + toName}}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}

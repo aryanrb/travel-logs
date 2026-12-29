@@ -41,12 +41,105 @@ func (q *Queries) AcceptInvite(ctx context.Context, arg AcceptInviteParams) (Tri
 	return i, err
 }
 
+const addSharesSharedByBoth = `-- name: AddSharesSharedByBoth :exec
+UPDATE expense_shares t SET amount = t.amount + f.amount
+FROM expense_shares f, expenses e
+WHERE e.trip_id = $1 AND f.expense_id = e.id AND f.user_id = $2
+  AND t.expense_id = f.expense_id AND t.user_id = $3
+`
+
+type AddSharesSharedByBothParams struct {
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	FromUserID *uuid.UUID `db:"from_user_id" json:"from_user_id"`
+	ToUserID   *uuid.UUID `db:"to_user_id" json:"to_user_id"`
+}
+
+func (q *Queries) AddSharesSharedByBoth(ctx context.Context, arg AddSharesSharedByBothParams) error {
+	_, err := q.db.Exec(ctx, addSharesSharedByBoth, arg.TripID, arg.FromUserID, arg.ToUserID)
+	return err
+}
+
+const countTripMoneyRows = `-- name: CountTripMoneyRows :one
+
+SELECT
+  (SELECT count(*) FROM expenses e WHERE e.trip_id = $1 AND e.paid_by_user_id = $2)::bigint AS paid,
+  (SELECT count(*) FROM expense_shares s JOIN expenses e ON e.id = s.expense_id
+     WHERE e.trip_id = $1 AND s.user_id = $2)::bigint AS shares,
+  (SELECT count(*) FROM settlements st WHERE st.trip_id = $1
+     AND (st.from_user_id = $2 OR st.to_user_id = $2))::bigint AS settlements,
+  (SELECT count(*) FROM trip_pools p WHERE p.trip_id = $1 AND p.collector_id = $2)::bigint AS pools
+`
+
+type CountTripMoneyRowsParams struct {
+	TripID uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+type CountTripMoneyRowsRow struct {
+	Paid        int64 `db:"paid" json:"paid"`
+	Shares      int64 `db:"shares" json:"shares"`
+	Settlements int64 `db:"settlements" json:"settlements"`
+	Pools       int64 `db:"pools" json:"pools"`
+}
+
+// ─── Replace member ─────────────────────────────────────────────────────────
+// Moves one account's money records on a trip onto another account, for someone
+// who rejoined with a new account. Run together in one transaction, in this order.
+// How many of an account's records on a trip will move, for the confirmation.
+func (q *Queries) CountTripMoneyRows(ctx context.Context, arg CountTripMoneyRowsParams) (CountTripMoneyRowsRow, error) {
+	row := q.db.QueryRow(ctx, countTripMoneyRows, arg.TripID, arg.UserID)
+	var i CountTripMoneyRowsRow
+	err := row.Scan(
+		&i.Paid,
+		&i.Shares,
+		&i.Settlements,
+		&i.Pools,
+	)
+	return i, err
+}
+
 const deleteParticipant = `-- name: DeleteParticipant :exec
 DELETE FROM trip_participants WHERE id = $1
 `
 
 func (q *Queries) DeleteParticipant(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteParticipant, id)
+	return err
+}
+
+const deleteSelfSettlements = `-- name: DeleteSelfSettlements :execrows
+DELETE FROM settlements
+WHERE trip_id = $1 AND from_user_id = $2 AND to_user_id = $2
+`
+
+type DeleteSelfSettlementsParams struct {
+	TripID uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+// A repayment between the two accounts becomes one to themselves, which changes no balance.
+func (q *Queries) DeleteSelfSettlements(ctx context.Context, arg DeleteSelfSettlementsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSelfSettlements, arg.TripID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSharesSharedByBoth = `-- name: DeleteSharesSharedByBoth :exec
+DELETE FROM expense_shares f USING expenses e
+WHERE e.trip_id = $1 AND f.expense_id = e.id AND f.user_id = $2
+  AND EXISTS (SELECT 1 FROM expense_shares t WHERE t.expense_id = f.expense_id AND t.user_id = $3)
+`
+
+type DeleteSharesSharedByBothParams struct {
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	FromUserID *uuid.UUID `db:"from_user_id" json:"from_user_id"`
+	ToUserID   *uuid.UUID `db:"to_user_id" json:"to_user_id"`
+}
+
+func (q *Queries) DeleteSharesSharedByBoth(ctx context.Context, arg DeleteSharesSharedByBothParams) error {
+	_, err := q.db.Exec(ctx, deleteSharesSharedByBoth, arg.TripID, arg.FromUserID, arg.ToUserID)
 	return err
 }
 
@@ -317,6 +410,107 @@ func (q *Queries) ListParticipants(ctx context.Context, tripID uuid.UUID) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const markSharedByBothCustom = `-- name: MarkSharedByBothCustom :exec
+UPDATE expenses e SET split_method = 'custom', updated_at = now()
+WHERE e.trip_id = $1
+  AND EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.user_id = $2)
+  AND EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.user_id = $3)
+`
+
+type MarkSharedByBothCustomParams struct {
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	FromUserID *uuid.UUID `db:"from_user_id" json:"from_user_id"`
+	ToUserID   *uuid.UUID `db:"to_user_id" json:"to_user_id"`
+}
+
+// Where both accounts share one cost, their shares are added together; the split
+// is then no longer even, so it is kept as custom amounts.
+func (q *Queries) MarkSharedByBothCustom(ctx context.Context, arg MarkSharedByBothCustomParams) error {
+	_, err := q.db.Exec(ctx, markSharedByBothCustom, arg.TripID, arg.FromUserID, arg.ToUserID)
+	return err
+}
+
+const movePoolCollector = `-- name: MovePoolCollector :exec
+UPDATE trip_pools SET collector_id = $1, updated_at = now()
+WHERE trip_id = $2 AND collector_id = $3
+`
+
+type MovePoolCollectorParams struct {
+	ToUserID   uuid.UUID `db:"to_user_id" json:"to_user_id"`
+	TripID     uuid.UUID `db:"trip_id" json:"trip_id"`
+	FromUserID uuid.UUID `db:"from_user_id" json:"from_user_id"`
+}
+
+func (q *Queries) MovePoolCollector(ctx context.Context, arg MovePoolCollectorParams) error {
+	_, err := q.db.Exec(ctx, movePoolCollector, arg.ToUserID, arg.TripID, arg.FromUserID)
+	return err
+}
+
+const moveSettlementsFrom = `-- name: MoveSettlementsFrom :exec
+UPDATE settlements SET from_user_id = $1
+WHERE trip_id = $2 AND from_user_id = $3
+`
+
+type MoveSettlementsFromParams struct {
+	ToUserID   *uuid.UUID `db:"to_user_id" json:"to_user_id"`
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	FromUserID *uuid.UUID `db:"from_user_id" json:"from_user_id"`
+}
+
+func (q *Queries) MoveSettlementsFrom(ctx context.Context, arg MoveSettlementsFromParams) error {
+	_, err := q.db.Exec(ctx, moveSettlementsFrom, arg.ToUserID, arg.TripID, arg.FromUserID)
+	return err
+}
+
+const moveSettlementsTo = `-- name: MoveSettlementsTo :exec
+UPDATE settlements SET to_user_id = $1
+WHERE trip_id = $2 AND to_user_id = $3
+`
+
+type MoveSettlementsToParams struct {
+	ToUserID   *uuid.UUID `db:"to_user_id" json:"to_user_id"`
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	FromUserID *uuid.UUID `db:"from_user_id" json:"from_user_id"`
+}
+
+func (q *Queries) MoveSettlementsTo(ctx context.Context, arg MoveSettlementsToParams) error {
+	_, err := q.db.Exec(ctx, moveSettlementsTo, arg.ToUserID, arg.TripID, arg.FromUserID)
+	return err
+}
+
+const moveShares = `-- name: MoveShares :exec
+UPDATE expense_shares s SET user_id = $1
+FROM expenses e
+WHERE e.trip_id = $2 AND s.expense_id = e.id AND s.user_id = $3
+`
+
+type MoveSharesParams struct {
+	ToUserID   *uuid.UUID `db:"to_user_id" json:"to_user_id"`
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	FromUserID *uuid.UUID `db:"from_user_id" json:"from_user_id"`
+}
+
+func (q *Queries) MoveShares(ctx context.Context, arg MoveSharesParams) error {
+	_, err := q.db.Exec(ctx, moveShares, arg.ToUserID, arg.TripID, arg.FromUserID)
+	return err
+}
+
+const replaceExpensePayer = `-- name: ReplaceExpensePayer :exec
+UPDATE expenses SET paid_by_user_id = $1, updated_at = now()
+WHERE trip_id = $2 AND paid_by_user_id = $3
+`
+
+type ReplaceExpensePayerParams struct {
+	ToUserID   *uuid.UUID `db:"to_user_id" json:"to_user_id"`
+	TripID     uuid.UUID  `db:"trip_id" json:"trip_id"`
+	FromUserID *uuid.UUID `db:"from_user_id" json:"from_user_id"`
+}
+
+func (q *Queries) ReplaceExpensePayer(ctx context.Context, arg ReplaceExpensePayerParams) error {
+	_, err := q.db.Exec(ctx, replaceExpensePayer, arg.ToUserID, arg.TripID, arg.FromUserID)
+	return err
 }
 
 const revokeParticipantByUser = `-- name: RevokeParticipantByUser :exec

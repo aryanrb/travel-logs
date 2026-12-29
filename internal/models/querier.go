@@ -15,6 +15,7 @@ type Querier interface {
 	AcceptInvite(ctx context.Context, arg AcceptInviteParams) (TripParticipant, error)
 	AcceptPendingAppeals(ctx context.Context, arg AcceptPendingAppealsParams) (int64, error)
 	ActionReportsForSubject(ctx context.Context, arg ActionReportsForSubjectParams) error
+	AddSharesSharedByBoth(ctx context.Context, arg AddSharesSharedByBothParams) error
 	ArchiveTrip(ctx context.Context, id uuid.UUID) error
 	// ─── Blocks ───────────────────────────────────────────────────────────────────
 	Block(ctx context.Context, arg BlockParams) error
@@ -34,6 +35,11 @@ type Querier interface {
 	CountLikes(ctx context.Context, tripID uuid.UUID) (int32, error)
 	CountPublicTripsByOwner(ctx context.Context, ownerID uuid.UUID) (int32, error)
 	CountSaves(ctx context.Context, tripID uuid.UUID) (int32, error)
+	// ─── Replace member ─────────────────────────────────────────────────────────
+	// Moves one account's money records on a trip onto another account, for someone
+	// who rejoined with a new account. Run together in one transaction, in this order.
+	// How many of an account's records on a trip will move, for the confirmation.
+	CountTripMoneyRows(ctx context.Context, arg CountTripMoneyRowsParams) (CountTripMoneyRowsRow, error)
 	CountTripPhotos(ctx context.Context, tripID uuid.UUID) (int64, error)
 	CountUnreadNotifications(ctx context.Context, userID uuid.UUID) (int32, error)
 	DecideAppeal(ctx context.Context, arg DecideAppealParams) (int64, error)
@@ -48,8 +54,11 @@ type Querier interface {
 	DeletePhoto(ctx context.Context, id uuid.UUID) error
 	DeletePool(ctx context.Context, tripID uuid.UUID) error
 	DeleteRSVP(ctx context.Context, id uuid.UUID) error
+	// A repayment between the two accounts becomes one to themselves, which changes no balance.
+	DeleteSelfSettlements(ctx context.Context, arg DeleteSelfSettlementsParams) (int64, error)
 	DeleteSettlement(ctx context.Context, id uuid.UUID) error
 	DeleteSharesForExpense(ctx context.Context, expenseID uuid.UUID) error
+	DeleteSharesSharedByBoth(ctx context.Context, arg DeleteSharesSharedByBothParams) error
 	DeleteTransport(ctx context.Context, id uuid.UUID) error
 	DeleteTrip(ctx context.Context, id uuid.UUID) error
 	DidBlock(ctx context.Context, arg DidBlockParams) (bool, error)
@@ -160,7 +169,8 @@ type Querier interface {
 	ListParticipants(ctx context.Context, tripID uuid.UUID) ([]ListParticipantsRow, error)
 	ListPendingAppeals(ctx context.Context) ([]Appeal, error)
 	// Owner is prepended in Go; this returns accepted collaborators only (no
-	// viewers, no external payers, no emails or ids).
+	// viewers, no external payers, no emails or ids). Skips a participant row the
+	// owner may have from before owners were kept out of participants.
 	ListPublicPeople(ctx context.Context, tripID uuid.UUID) ([]ListPublicPeopleRow, error)
 	// ─── Profile: owner's public trips (explore row shape) ────────────────────────
 	ListPublicTripsByOwner(ctx context.Context, ownerID uuid.UUID) ([]ListPublicTripsByOwnerRow, error)
@@ -188,6 +198,13 @@ type Querier interface {
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
 	MarkChatRead(ctx context.Context, arg MarkChatReadParams) error
 	MarkNotificationsRead(ctx context.Context, arg MarkNotificationsReadParams) error
+	// Where both accounts share one cost, their shares are added together; the split
+	// is then no longer even, so it is kept as custom amounts.
+	MarkSharedByBothCustom(ctx context.Context, arg MarkSharedByBothCustomParams) error
+	MovePoolCollector(ctx context.Context, arg MovePoolCollectorParams) error
+	MoveSettlementsFrom(ctx context.Context, arg MoveSettlementsFromParams) error
+	MoveSettlementsTo(ctx context.Context, arg MoveSettlementsToParams) error
+	MoveShares(ctx context.Context, arg MoveSharesParams) error
 	// Sum of completed contributions into the pool.
 	PoolCollected(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Everyone asked to pay into the pool: accepted members who share costs, the
@@ -200,6 +217,7 @@ type Querier interface {
 	PublicTotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Going includes the owner unless they're only organising.
 	RSVPCounts(ctx context.Context, tripID uuid.UUID) (RSVPCountsRow, error)
+	ReplaceExpensePayer(ctx context.Context, arg ReplaceExpensePayerParams) error
 	ResetInviteLinkToken(ctx context.Context, arg ResetInviteLinkTokenParams) (InviteLink, error)
 	// Revokes a user's access to a trip (RSVP changed away from Going / reply removed).
 	RevokeParticipantByUser(ctx context.Context, arg RevokeParticipantByUserParams) error

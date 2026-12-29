@@ -180,6 +180,20 @@ type ActivityResponse struct {
 // ─── Participants ───────────────────────────────────────────────────────────
 
 // InviteInput invites either an existing user (UserID) or an email (InvitedEmail).
+// ReplaceMemberInput names the account that takes over a member's money records.
+type ReplaceMemberInput struct {
+	ToUserID uuid.UUID `json:"to_user_id"`
+}
+
+// ReplaceMemberResult says what moved, so the owner can see the change was made.
+type ReplaceMemberResult struct {
+	ExpensesPaid       int64 `json:"expenses_paid"`
+	Shares             int64 `json:"shares"`
+	Settlements        int64 `json:"settlements"`
+	SettlementsRemoved int64 `json:"settlements_removed"`
+	PoolCollector      bool  `json:"pool_collector"`
+}
+
 type InviteInput struct {
 	UserID       *uuid.UUID `json:"user_id"`
 	InvitedEmail *string    `json:"invited_email"`

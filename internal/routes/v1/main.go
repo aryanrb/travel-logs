@@ -47,6 +47,7 @@ func Load(router *echo.Group) {
 	chat := handlers.NewChatHandler()
 	mod := handlers.NewModerationHandler()
 	push := handlers.NewPushHandler()
+	rem := handlers.NewRemindersHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	// Google is the only way in: email/password sign-up and login are switched off.
@@ -56,6 +57,7 @@ func Load(router *echo.Group) {
 	router.GET("/join/:token", rsvp.Join)              // auth optional
 	router.GET("/users/:id/profile", ppl.Profile)      // auth optional
 	router.GET("/public/trips/:id/comments", cmt.List) // auth optional
+	router.POST("/internal/reminders", rem.Run)        // X-Cron-Secret; 404 unless CRON_SECRET is set
 
 	// Authenticated
 	users := service.NewUserService()

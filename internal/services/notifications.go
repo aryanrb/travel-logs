@@ -22,6 +22,7 @@ type notifyParams struct {
 	CommentID  *uuid.UUID
 	RSVPStatus *string
 	SubjectID  *uuid.UUID // what it's about, so it can be acted on in place
+	Amount     *int64     // money reminders: the amount, in the trip currency's minor units
 }
 
 // notify records a notification unless it would notify someone about their own
@@ -46,6 +47,7 @@ func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 		CommentID:  p.CommentID,
 		RsvpStatus: p.RSVPStatus,
 		SubjectID:  p.SubjectID,
+		Amount:     p.Amount,
 	})
 	if err != nil {
 		zap.L().Named("notify").Warn("insert notification", zap.Error(err))
@@ -94,13 +96,15 @@ func (s *NotificationService) List(ctx context.Context, userID uuid.UUID, cursor
 		}
 		item := types.NotificationItem{
 			ID: r.ID, Type: r.Type, CommentID: r.CommentID, RSVPStatus: r.RsvpStatus, SubjectID: r.SubjectID,
-			CreatedAt: r.CreatedAt, Read: r.Read,
+			Amount: r.Amount, CreatedAt: r.CreatedAt, Read: r.Read,
 		}
 		if r.ActorID != nil {
 			item.Actor = &types.NotificationActor{ID: *r.ActorID, Name: strVal(r.ActorName), PhotoURL: r.ActorPhotoUrl}
 		}
 		if r.TripID != nil {
-			item.Trip = &types.NotificationTrip{ID: *r.TripID, Title: strVal(r.TripTitle)}
+			item.Trip = &types.NotificationTrip{
+				ID: *r.TripID, Title: strVal(r.TripTitle), Currency: strVal(r.TripCurrency), StartDate: types.DateFromPtr(r.TripStartDate),
+			}
 		}
 		items = append(items, item)
 	}

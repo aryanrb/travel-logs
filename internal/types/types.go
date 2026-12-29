@@ -691,6 +691,9 @@ type NotificationActor struct {
 type NotificationTrip struct {
 	ID    uuid.UUID `json:"id"`
 	Title string    `json:"title"`
+	// For wording reminders: the currency of `amount`, and when the trip starts.
+	Currency  string `json:"currency,omitempty"`
+	StartDate *Date  `json:"start_date,omitempty"`
 }
 
 type NotificationItem struct {
@@ -703,8 +706,10 @@ type NotificationItem struct {
 	// What it's about, to act on it in place: the settlement (settlement_pending,
 	// settlement_confirmed), the RSVP (rsvp_request) or the invitation (trip_invite).
 	SubjectID *uuid.UUID `json:"subject_id,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	Read      bool       `json:"read"`
+	// Money reminders (settle_reminder, pool_due): how much, in the trip currency's minor units.
+	Amount    *int64    `json:"amount,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Read      bool      `json:"read"`
 }
 
 type NotificationsResponse struct {

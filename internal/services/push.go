@@ -166,6 +166,12 @@ func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
 			comment = "/explore/" + n.TripID.String() + "#comment-" + n.CommentID.String()
 		}
 	}
+	amount := func() string {
+		if n.Amount == nil || n.TripCurrency == nil {
+			return "money"
+		}
+		return formatMinor(*n.Amount, *n.TripCurrency)
+	}
 	profile := "/friends"
 	if n.ActorID != nil {
 		profile = "/u/" + n.ActorID.String()
@@ -215,6 +221,21 @@ func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
 		body, url = fmt.Sprintf("%s started a trip pool for %s. Pay in your share.", who, trip), tripPath("/balances#pool")
 	case "pool_reminder":
 		body, url = fmt.Sprintf("%s reminded you to pay your share into the pool for %s.", who, trip), tripPath("/balances#pool")
+	case "settle_reminder":
+		body, url = fmt.Sprintf("You still owe %s for %s.", amount(), trip), tripPath("/balances")
+	case "pool_due":
+		body, url = fmt.Sprintf("Your %s pool share for %s is due tomorrow.", amount(), trip), tripPath("/balances#pool")
+	case "trip_starting":
+		when := "soon"
+		if n.TripStartDate != nil {
+			switch days := int(n.TripStartDate.Sub(localDay(time.Now())).Hours() / 24); days {
+			case 0:
+				when = "today"
+			case 1:
+				when = "tomorrow"
+			}
+		}
+		body, url = fmt.Sprintf("%s starts %s.", trip, when), tripPath("")
 	default:
 		return pushPayload{}, false
 	}

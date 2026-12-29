@@ -128,6 +128,7 @@ type Notification struct {
 	Read       bool       `db:"read" json:"read"`
 	CreatedAt  time.Time  `db:"created_at" json:"created_at"`
 	SubjectID  *uuid.UUID `db:"subject_id" json:"subject_id"`
+	Amount     *int64     `db:"amount" json:"amount"`
 }
 
 type Photo struct {
@@ -178,6 +179,13 @@ type SavedTrip struct {
 	UserID    uuid.UUID `db:"user_id" json:"user_id"`
 	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+type SettleReminder struct {
+	TripID     uuid.UUID `db:"trip_id" json:"trip_id"`
+	UserID     uuid.UUID `db:"user_id" json:"user_id"`
+	Sent       int32     `db:"sent" json:"sent"`
+	LastSentAt time.Time `db:"last_sent_at" json:"last_sent_at"`
 }
 
 type Settlement struct {
@@ -234,25 +242,26 @@ type Transportation struct {
 }
 
 type Trip struct {
-	ID              uuid.UUID  `db:"id" json:"id"`
-	OwnerID         uuid.UUID  `db:"owner_id" json:"owner_id"`
-	Title           string     `db:"title" json:"title"`
-	CoverImage      *string    `db:"cover_image" json:"cover_image"`
-	Description     *string    `db:"description" json:"description"`
-	StartDate       *time.Time `db:"start_date" json:"start_date"`
-	EndDate         *time.Time `db:"end_date" json:"end_date"`
-	StartLocation   *string    `db:"start_location" json:"start_location"`
-	TripType        *string    `db:"trip_type" json:"trip_type"`
-	Currency        string     `db:"currency" json:"currency"`
-	IsPublic        bool       `db:"is_public" json:"is_public"`
-	ArchivedAt      *time.Time `db:"archived_at" json:"archived_at"`
-	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
-	UpdatedAt       time.Time  `db:"updated_at" json:"updated_at"`
-	ShowCostsPublic bool       `db:"show_costs_public" json:"show_costs_public"`
-	BudgetAmount    *int64     `db:"budget_amount" json:"budget_amount"`
-	StartLat        *float64   `db:"start_lat" json:"start_lat"`
-	StartLng        *float64   `db:"start_lng" json:"start_lng"`
-	OwnerGoing      bool       `db:"owner_going" json:"owner_going"`
+	ID               uuid.UUID  `db:"id" json:"id"`
+	OwnerID          uuid.UUID  `db:"owner_id" json:"owner_id"`
+	Title            string     `db:"title" json:"title"`
+	CoverImage       *string    `db:"cover_image" json:"cover_image"`
+	Description      *string    `db:"description" json:"description"`
+	StartDate        *time.Time `db:"start_date" json:"start_date"`
+	EndDate          *time.Time `db:"end_date" json:"end_date"`
+	StartLocation    *string    `db:"start_location" json:"start_location"`
+	TripType         *string    `db:"trip_type" json:"trip_type"`
+	Currency         string     `db:"currency" json:"currency"`
+	IsPublic         bool       `db:"is_public" json:"is_public"`
+	ArchivedAt       *time.Time `db:"archived_at" json:"archived_at"`
+	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt        time.Time  `db:"updated_at" json:"updated_at"`
+	ShowCostsPublic  bool       `db:"show_costs_public" json:"show_costs_public"`
+	BudgetAmount     *int64     `db:"budget_amount" json:"budget_amount"`
+	StartLat         *float64   `db:"start_lat" json:"start_lat"`
+	StartLng         *float64   `db:"start_lng" json:"start_lng"`
+	OwnerGoing       bool       `db:"owner_going" json:"owner_going"`
+	StartRemindedFor *time.Time `db:"start_reminded_for" json:"start_reminded_for"`
 }
 
 type TripCategoryBudget struct {
@@ -321,14 +330,15 @@ type TripParticipant struct {
 }
 
 type TripPool struct {
-	TripID      uuid.UUID  `db:"trip_id" json:"trip_id"`
-	CollectorID uuid.UUID  `db:"collector_id" json:"collector_id"`
-	PerPerson   int64      `db:"per_person" json:"per_person"`
-	DueDate     *time.Time `db:"due_date" json:"due_date"`
-	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time  `db:"updated_at" json:"updated_at"`
-	PaymentQr   *string    `db:"payment_qr" json:"payment_qr"`
-	RemindedAt  *time.Time `db:"reminded_at" json:"reminded_at"`
+	TripID         uuid.UUID  `db:"trip_id" json:"trip_id"`
+	CollectorID    uuid.UUID  `db:"collector_id" json:"collector_id"`
+	PerPerson      int64      `db:"per_person" json:"per_person"`
+	DueDate        *time.Time `db:"due_date" json:"due_date"`
+	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
+	PaymentQr      *string    `db:"payment_qr" json:"payment_qr"`
+	RemindedAt     *time.Time `db:"reminded_at" json:"reminded_at"`
+	DueRemindedFor *time.Time `db:"due_reminded_for" json:"due_reminded_for"`
 }
 
 type User struct {

@@ -221,8 +221,8 @@ recipient's saved browsers as `{title, body, url, tag}` (title = trip title or "
 page to open, `tag` = notification id). A `404`/`410` from the push service deletes that browser.
 Configure with `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`make vapid-keys` prints a pair).
 
-Each notification: `{id, type, actor: {id,name,photo_url} | null, trip: {id,title}
-| null, comment_id, rsvp_status, subject_id?, created_at, read}`. `subject_id` is what
+Each notification: `{id, type, actor: {id,name,photo_url} | null, trip: {id,title,currency?,start_date?}
+| null, comment_id, rsvp_status, subject_id?, amount?, created_at, read}`. `subject_id` is what
 it's about, so it can be acted on in place: the participant (`trip_invite`), the RSVP
 (`rsvp_request`) or the settlement (`settlement_pending`, `settlement_confirmed`,
 `pool_contribution`). Notifications from people you've
@@ -242,6 +242,16 @@ since blocked (either direction) are hidden from the list.
 | `pool_contribution` | collector | a member says they've paid in (pending) |
 | `pool_started` | each member who pays in | the owner set up a trip pool |
 | `pool_reminder` | each member who still owes | the collector sent a reminder |
+| `settle_reminder` | each account holder who still owes (pending repayments count as paid; never the pool collector) | from the day after the trip's `end_date`, every 4 days, at most 3 times, while they owe; trips that ended over 30 days ago or are archived are skipped. Carries `amount`. No actor. |
+| `trip_starting` | accepted members, and the owner unless only organising | the day before `start_date` (or on the day if missed); again if the date moves. No actor. |
+| `pool_due` | pool payers whose confirmed + pending payments don't cover their share | the day before the pool's `due_date`, once per due date. Carries `amount` (what's left). No actor. |
+
+Reminders run hourly in-process, 08:00–20:00 in `REMINDER_TZ` (default `Asia/Kathmandu`), and on
+`POST /v1/internal/reminders` with header `X-Cron-Secret: $CRON_SECRET` (for hosts that sleep when
+idle; **404** unless `CRON_SECRET` is set, **401** for a wrong secret). Returns
+`{settle, starting, pool_due, quiet?}`. Each reminder is claimed in the database first, so overlapping
+runs never send one twice. Money reminders carry `amount` (minor units) and the notification's
+`trip` includes `currency` and `start_date` for wording.
 | `settlement_pending` | receiver (or the owner, for someone without an account) | a repayment waits for them to confirm it |
 | `settlement_confirmed` | the payer | their repayment was confirmed |
 | `trip_invite` | the invitee | they were invited to a trip |

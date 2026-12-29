@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"os"
+	"time"
+	_ "time/tzdata" // time zones without relying on the host's tz database
 )
 
 type envConfig struct {
@@ -16,6 +18,10 @@ type envConfig struct {
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
 	VAPIDSubject    string // "mailto:..." or an https URL the push services can reach the operator at
+	// Timed reminders. Dates ("starts tomorrow") and quiet hours are judged in ReminderTZ.
+	ReminderTZ *time.Location
+	// Lets an external cron run reminders via POST /v1/internal/reminders. Empty disables that route.
+	CronSecret string
 }
 
 // PushEnabled reports whether web push is configured.
@@ -53,5 +59,15 @@ func InitConfig() {
 		VAPIDPublicKey:   getOptEnv("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:  getOptEnv("VAPID_PRIVATE_KEY", ""),
 		VAPIDSubject:     getOptEnv("VAPID_SUBJECT", ""),
+		ReminderTZ:       mustLoadTZ(getOptEnv("REMINDER_TZ", "Asia/Kathmandu")),
+		CronSecret:       getOptEnv("CRON_SECRET", ""),
 	}
+}
+
+func mustLoadTZ(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(fmt.Sprintf("REMINDER_TZ %q: %v", name, err))
+	}
+	return loc
 }

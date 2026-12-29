@@ -1,11 +1,12 @@
 -- name: InsertNotification :one
-INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id)
-VALUES (@user_id, @type, @actor_id, @trip_id, @comment_id, @rsvp_status, @subject_id)
+INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id, amount)
+VALUES (@user_id, @type, @actor_id, @trip_id, @comment_id, @rsvp_status, @subject_id, sqlc.narg(amount))
 RETURNING *;
 
 -- name: ListNotifications :many
 -- Newest first, keyset-paged on the optional `before` cursor.
-SELECT n.*, a.name AS actor_name, a.photo_url AS actor_photo_url, t.title AS trip_title
+SELECT n.*, a.name AS actor_name, a.photo_url AS actor_photo_url, t.title AS trip_title,
+    t.currency AS trip_currency, t.start_date AS trip_start_date
 FROM notifications n
 LEFT JOIN users a ON a.id = n.actor_id
 LEFT JOIN trips t ON t.id = n.trip_id
@@ -25,7 +26,7 @@ UPDATE notifications SET read = true WHERE user_id = @user_id AND id = ANY(@ids:
 
 -- name: GetNotificationForPush :one
 -- One notification with the names a push needs to say what happened.
-SELECT n.*, a.name AS actor_name, t.title AS trip_title
+SELECT n.*, a.name AS actor_name, t.title AS trip_title, t.currency AS trip_currency, t.start_date AS trip_start_date
 FROM notifications n
 LEFT JOIN users a ON a.id = n.actor_id
 LEFT JOIN trips t ON t.id = n.trip_id

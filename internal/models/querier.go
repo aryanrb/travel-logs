@@ -6,6 +6,7 @@ package models
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -25,6 +26,11 @@ type Querier interface {
 	ChatHasBefore(ctx context.Context, arg ChatHasBeforeParams) (bool, error)
 	// Others' messages since you last read; joined/left lines don't count.
 	ChatUnread(ctx context.Context, arg ChatUnreadParams) (int32, error)
+	ClaimPoolDueReminder(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Records a settle-up reminder if one is due: none yet, or fewer than max_sent and the last is old enough.
+	// 1 row means the caller should send it; 0 means not now.
+	ClaimSettleReminder(ctx context.Context, arg ClaimSettleReminderParams) (int64, error)
+	ClaimTripStartReminder(ctx context.Context, id uuid.UUID) (int64, error)
 	ClosePendingAppeals(ctx context.Context, arg ClosePendingAppealsParams) error
 	ConfirmSettlement(ctx context.Context, id uuid.UUID) error
 	CountFollowers(ctx context.Context, userID uuid.UUID) (int32, error)
@@ -219,6 +225,8 @@ type Querier interface {
 	PoolPayers(ctx context.Context, tripID uuid.UUID) ([]PoolPayersRow, error)
 	// Sum of expenses paid from the pool.
 	PoolSpent(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Pools due tomorrow that haven't had a reminder for that due date.
+	PoolsDue(ctx context.Context, tomorrow time.Time) ([]PoolsDueRow, error)
 	PublicCategoryBreakdown(ctx context.Context, tripID uuid.UUID) ([]PublicCategoryBreakdownRow, error)
 	PublicTotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Going includes the owner unless they're only organising.
@@ -246,6 +254,12 @@ type Querier interface {
 	SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error
 	TotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	TransportBreakdown(ctx context.Context, tripID uuid.UUID) ([]TransportBreakdownRow, error)
+	// Everyone going: accepted members of any role, and the owner unless only organising.
+	TripGoers(ctx context.Context, tripID uuid.UUID) ([]uuid.UUID, error)
+	// Trips starting today or tomorrow that haven't had a reminder for that start date.
+	TripsStarting(ctx context.Context, arg TripsStartingParams) ([]TripsStartingRow, error)
+	// Trips that ended before today but not long ago (so old trips aren't nagged about), and aren't archived.
+	TripsToSettle(ctx context.Context, arg TripsToSettleParams) ([]TripsToSettleRow, error)
 	UnarchiveTrip(ctx context.Context, id uuid.UUID) error
 	Unblock(ctx context.Context, arg UnblockParams) error
 	Unfollow(ctx context.Context, arg UnfollowParams) error

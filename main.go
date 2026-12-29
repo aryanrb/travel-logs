@@ -17,6 +17,7 @@ import (
 	db "travel-service/internal/database"
 	"travel-service/internal/middlewares"
 	v1 "travel-service/internal/routes/v1"
+	service "travel-service/internal/services"
 	"travel-service/internal/utils/apperror"
 )
 
@@ -40,6 +41,9 @@ func main() {
 
 	dbpool := db.MustConnectPG(ctx, zap.L())
 	defer dbpool.Close()
+
+	// Timed reminders: a pass now and every hour while the server is up.
+	go service.NewRemindersService().Loop(ctx)
 
 	e := echo.New()
 	e.HideBanner = true

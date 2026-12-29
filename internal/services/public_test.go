@@ -380,3 +380,33 @@ func TestExploreCommentCount(t *testing.T) {
 		t.Fatalf("after suspending a commenter, comments = %d, want 2", got)
 	}
 }
+
+// An owner who also has a participant row (from before owners were kept out of
+// participants) is one traveller, not two, on the public page and in Explore.
+func TestPublicTravellersSkipOwnerParticipantRow(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewPublicService()
+	owner, friend := e.user("owner"), e.user("friend")
+	trip := e.trip(owner, "Owner Row Trip", nil, nil)
+	e.publish(trip, true)
+	e.participant(trip, owner, RoleCollaborator, "accepted")
+	e.participant(trip, friend, RoleCollaborator, "accepted")
+	e.expense(trip, owner, 1000, "food", false)
+
+	detail, err := svc.GetTrip(e.ctx, trip, nil)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if detail.Budget.Travellers != 2 || len(detail.People) != 2 {
+		t.Fatalf("travellers = %d, people = %d, want 2 and 2", detail.Budget.Travellers, len(detail.People))
+	}
+	res, err := svc.ListTrips(e.ctx, types.ExploreParams{}, nil)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, it := range res.Trips {
+		if it.Trip.ID == trip && (it.CostPerPerson == nil || *it.CostPerPerson != 500) {
+			t.Fatalf("explore cost per person = %v, want 500", it.CostPerPerson)
+		}
+	}
+}

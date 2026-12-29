@@ -101,6 +101,7 @@ name lookup).
 | GET | `/v1/trips/:id/participants` | viewer+ | List participants with name/email/role/status. |
 | PUT | `/v1/trips/:id/participants/:pid/role` | owner | Change role. Body `{role}`. |
 | DELETE | `/v1/trips/:id/participants/:pid` | owner | Revoke access (status → `revoked`; history kept). |
+| POST | `/v1/trips/:id/participants/:pid/replace` | owner | Replace a member who rejoined with a new account. Body `{to_user_id}` — the owner or an accepted participant. In one tx: moves expenses paid, shares (added together where both accounts share a cost; that expense becomes `custom`), settlements (ones between the two accounts are deleted) and the pool collector to `to_user_id`, then revokes `:pid`. Balances are unchanged. Returns `{expenses_paid, shares, settlements, settlements_removed, pool_collector}`. **400** if `:pid` never joined or the target isn't on the trip. |
 | POST | `/v1/invites/accept` | user | Accept an invite. Body `{token}`. Invitee must be logged in. Notifies the owner (`invite_accepted`). |
 | POST | `/v1/invites/decline` | user | Decline a pending invite. Body `{token}`. The invitation is removed (so they can be invited again) and the owner is notified (`invite_declined`). |
 | GET | `/v1/me/invites` | user | Pending invitations addressed to you, by account or by your email, newest first: `{invites: [{id, token, role, created_at, trip: {id,title,cover_image,start_date,end_date}, invited_by: {id,name,photo_url}}]}`. Accept or decline with the `token`. |

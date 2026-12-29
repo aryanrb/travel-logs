@@ -11,7 +11,8 @@ SELECT
     u.name AS owner_name,
     COALESCE(array_agg(DISTINCT d.name) FILTER (WHERE d.name IS NOT NULL), '{}')::text[] AS destination_names,
     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.trip_id = t.id AND e.hide_from_public = false), 0)::bigint AS total_spent,
-    (1 + (SELECT COUNT(*) FROM trip_participants p WHERE p.trip_id = t.id AND p.status = 'accepted' AND p.role = 'collaborator'))::int AS travellers,
+    (1 + (SELECT COUNT(*) FROM trip_participants p WHERE p.trip_id = t.id AND p.status = 'accepted' AND p.role = 'collaborator'
+        AND p.user_id <> t.owner_id))::int AS travellers,
     (SELECT COUNT(*) FROM saved_trips s WHERE s.trip_id = t.id)::int AS saves_count,
     (SELECT COUNT(*) FROM trip_likes l WHERE l.trip_id = t.id)::int AS likes_count,
     (SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id = c.author_id
@@ -44,11 +45,14 @@ WHERE t.id = @id AND t.is_public = true AND u.account_status = 'active';
 
 -- name: ListPublicPeople :many
 -- Owner is prepended in Go; this returns accepted collaborators only (no
--- viewers, no external payers, no emails or ids).
+-- viewers, no external payers, no emails or ids). Skips a participant row the
+-- owner may have from before owners were kept out of participants.
 SELECT u.name, p.role
 FROM trip_participants p
 JOIN users u ON u.id = p.user_id
+JOIN trips t ON t.id = p.trip_id
 WHERE p.trip_id = @trip_id AND p.status = 'accepted' AND p.role = 'collaborator'
+  AND p.user_id <> t.owner_id
 ORDER BY u.name;
 
 -- name: PublicTotalExpenses :one

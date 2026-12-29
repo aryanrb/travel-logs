@@ -83,6 +83,26 @@ func (h *ParticipantHandler) Remove(c echo.Context) error {
 	return responder.JSONResponse(c, "removed", http.StatusOK)
 }
 
+func (h *ParticipantHandler) Replace(c echo.Context) error {
+	tripID, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	pid, err := pathID(c, "pid")
+	if err != nil {
+		return err
+	}
+	var in types.ReplaceMemberInput
+	if err := bind(c, &in); err != nil {
+		return err
+	}
+	res, err := h.svc.Replace(c.Request().Context(), tripID, pid, auth.UserID(c), in.ToUserID)
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
 func (h *ParticipantHandler) Accept(c echo.Context) error {
 	var in types.AcceptInviteInput
 	if err := bind(c, &in); err != nil {

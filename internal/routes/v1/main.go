@@ -137,6 +137,7 @@ func Load(router *echo.Group) {
 	t.GET("/:id/participants", ph.List)
 	t.PUT("/:id/participants/:pid/role", ph.ChangeRole)
 	t.DELETE("/:id/participants/:pid", ph.Remove)
+	t.POST("/:id/participants/:pid/replace", ph.Replace)
 
 	// Timeline
 	t.POST("/:id/entries", tl.CreateEntry)

@@ -69,3 +69,62 @@ ORDER BY p.created_at DESC;
 
 -- name: DeleteParticipant :exec
 DELETE FROM trip_participants WHERE id = @id;
+
+-- ─── Replace member ─────────────────────────────────────────────────────────
+-- Moves one account's money records on a trip onto another account, for someone
+-- who rejoined with a new account. Run together in one transaction, in this order.
+
+-- name: CountTripMoneyRows :one
+-- How many of an account's records on a trip will move, for the confirmation.
+SELECT
+  (SELECT count(*) FROM expenses e WHERE e.trip_id = @trip_id AND e.paid_by_user_id = @user_id)::bigint AS paid,
+  (SELECT count(*) FROM expense_shares s JOIN expenses e ON e.id = s.expense_id
+     WHERE e.trip_id = @trip_id AND s.user_id = @user_id)::bigint AS shares,
+  (SELECT count(*) FROM settlements st WHERE st.trip_id = @trip_id
+     AND (st.from_user_id = @user_id OR st.to_user_id = @user_id))::bigint AS settlements,
+  (SELECT count(*) FROM trip_pools p WHERE p.trip_id = @trip_id AND p.collector_id = @user_id)::bigint AS pools;
+
+-- name: ReplaceExpensePayer :exec
+UPDATE expenses SET paid_by_user_id = @to_user_id, updated_at = now()
+WHERE trip_id = @trip_id AND paid_by_user_id = @from_user_id;
+
+-- name: MarkSharedByBothCustom :exec
+-- Where both accounts share one cost, their shares are added together; the split
+-- is then no longer even, so it is kept as custom amounts.
+UPDATE expenses e SET split_method = 'custom', updated_at = now()
+WHERE e.trip_id = @trip_id
+  AND EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.user_id = @from_user_id)
+  AND EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.user_id = @to_user_id);
+
+-- name: AddSharesSharedByBoth :exec
+UPDATE expense_shares t SET amount = t.amount + f.amount
+FROM expense_shares f, expenses e
+WHERE e.trip_id = @trip_id AND f.expense_id = e.id AND f.user_id = @from_user_id
+  AND t.expense_id = f.expense_id AND t.user_id = @to_user_id;
+
+-- name: DeleteSharesSharedByBoth :exec
+DELETE FROM expense_shares f USING expenses e
+WHERE e.trip_id = @trip_id AND f.expense_id = e.id AND f.user_id = @from_user_id
+  AND EXISTS (SELECT 1 FROM expense_shares t WHERE t.expense_id = f.expense_id AND t.user_id = @to_user_id);
+
+-- name: MoveShares :exec
+UPDATE expense_shares s SET user_id = @to_user_id
+FROM expenses e
+WHERE e.trip_id = @trip_id AND s.expense_id = e.id AND s.user_id = @from_user_id;
+
+-- name: MoveSettlementsFrom :exec
+UPDATE settlements SET from_user_id = @to_user_id
+WHERE trip_id = @trip_id AND from_user_id = @from_user_id;
+
+-- name: MoveSettlementsTo :exec
+UPDATE settlements SET to_user_id = @to_user_id
+WHERE trip_id = @trip_id AND to_user_id = @from_user_id;
+
+-- name: DeleteSelfSettlements :execrows
+-- A repayment between the two accounts becomes one to themselves, which changes no balance.
+DELETE FROM settlements
+WHERE trip_id = @trip_id AND from_user_id = @user_id AND to_user_id = @user_id;
+
+-- name: MovePoolCollector :exec
+UPDATE trip_pools SET collector_id = @to_user_id, updated_at = now()
+WHERE trip_id = @trip_id AND collector_id = @from_user_id;

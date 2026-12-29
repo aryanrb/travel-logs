@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/joho/godotenv"
 
 	db "travel-service/internal/database"
 	"travel-service/internal/models"
@@ -17,8 +18,9 @@ import (
 	"travel-service/internal/utils/apperror"
 )
 
-// These are DB-integration tests. They run against POSTGRESQL_URL (loaded from
-// the repo .env) and clean up everything they create. They skip if no DB.
+// These are DB-integration tests. They run against TEST_POSTGRESQL_URL, never
+// POSTGRESQL_URL or .env (that is the live database), and only on a local host.
+// `make test-db` runs them on a throwaway Postgres. They skip if it isn't set.
 
 type pubEnv struct {
 	t     *testing.T
@@ -31,10 +33,12 @@ type pubEnv struct {
 
 func newPubEnv(t *testing.T) *pubEnv {
 	t.Helper()
-	_ = godotenv.Load("../../.env")
-	url := os.Getenv("POSTGRESQL_URL")
+	url := os.Getenv("TEST_POSTGRESQL_URL")
 	if url == "" {
-		t.Skip("POSTGRESQL_URL not set; skipping DB integration test")
+		t.Skip("TEST_POSTGRESQL_URL not set; skipping DB integration test (make test-db runs them)")
+	}
+	if !localDB(url) {
+		t.Fatal("TEST_POSTGRESQL_URL must be a database on localhost: these tests write to it")
 	}
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, url)
@@ -49,6 +53,19 @@ func newPubEnv(t *testing.T) *pubEnv {
 	e := &pubEnv{t: t, ctx: ctx, q: models.New(pool), pool: pool}
 	t.Cleanup(e.cleanup)
 	return e
+}
+
+// localDB reports whether a connection string points at this machine.
+func localDB(url string) bool {
+	cfg, err := pgconn.ParseConfig(url)
+	if err != nil {
+		return false
+	}
+	switch cfg.Host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return strings.HasPrefix(cfg.Host, "/") // a local Unix socket
 }
 
 func (e *pubEnv) cleanup() {
@@ -407,6 +424,20 @@ func TestPublicTravellersSkipOwnerParticipantRow(t *testing.T) {
 	for _, it := range res.Trips {
 		if it.Trip.ID == trip && (it.CostPerPerson == nil || *it.CostPerPerson != 500) {
 			t.Fatalf("explore cost per person = %v, want 500", it.CostPerPerson)
+		}
+	}
+}
+
+func TestLocalDBOnly(t *testing.T) {
+	for url, want := range map[string]bool{
+		"postgres://u:p@localhost:5432/x":                      true,
+		"postgres://u:p@127.0.0.1/x":                           true,
+		"host=/run/postgresql dbname=x":                        true,
+		"postgres://u:p@ep-cool-name.aws.neon.tech/x":          false,
+		"postgres://u:p@db.example.com:5432/x?sslmode=require": false,
+	} {
+		if got := localDB(url); got != want {
+			t.Errorf("localDB(%q) = %v, want %v", url, got, want)
 		}
 	}
 }

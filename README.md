@@ -21,11 +21,13 @@ Needs `tern` (`go install github.com/jackc/tern/v2@latest`) and a Postgres DB.
 ## Tests
 
 ```bash
-make test
+make test      # unit tests; DB integration tests skip
+make test-db   # everything, on a throwaway Postgres in Docker
 ```
 
 Covers the money-split reconciliation and the settlement balance math (the parts
-that must never drift).
+that must never drift). DB integration tests read `TEST_POSTGRESQL_URL` only and
+refuse any host but localhost, so they can't touch the database in `.env`.
 
 ## Layout
 

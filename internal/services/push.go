@@ -1,0 +1,226 @@
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/SherClockHolmes/webpush-go"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"travel-service/config"
+	db "travel-service/internal/database"
+	"travel-service/internal/models"
+	"travel-service/internal/types"
+	"travel-service/internal/utils/apperror"
+)
+
+// PushService stores the browsers people turned phone alerts on in.
+type PushService struct {
+	q *models.Queries
+}
+
+func NewPushService() *PushService {
+	return &PushService{q: models.New(db.Client)}
+}
+
+// Key tells the web app whether push is on, and the public key browsers subscribe with.
+func (s *PushService) Key() types.PushKeyResponse {
+	if !config.Env.PushEnabled() {
+		return types.PushKeyResponse{Enabled: false}
+	}
+	return types.PushKeyResponse{Enabled: true, PublicKey: config.Env.VAPIDPublicKey}
+}
+
+// Subscribe saves this browser for the caller. A browser already saved for someone else
+// (another account signed in on the same device) moves to the caller.
+func (s *PushService) Subscribe(ctx context.Context, userID uuid.UUID, in types.PushSubscriptionInput) error {
+	if !config.Env.PushEnabled() {
+		return apperror.BadRequest("phone alerts aren't set up on this server")
+	}
+	if !strings.HasPrefix(in.Endpoint, "https://") || len(in.Endpoint) > 2048 || in.Keys.P256dh == "" || in.Keys.Auth == "" ||
+		len(in.Keys.P256dh) > 256 || len(in.Keys.Auth) > 256 {
+		return apperror.BadRequest("invalid push subscription")
+	}
+	return apperror.FromDBOrNil(s.q.UpsertPushSubscription(ctx, models.UpsertPushSubscriptionParams{
+		UserID: userID, Endpoint: in.Endpoint, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth,
+	}))
+}
+
+// Unsubscribe forgets this browser, if it's the caller's.
+func (s *PushService) Unsubscribe(ctx context.Context, userID uuid.UUID, endpoint string) error {
+	if endpoint == "" {
+		return apperror.BadRequest("endpoint is required")
+	}
+	return apperror.FromDBOrNil(s.q.DeletePushSubscription(ctx, models.DeletePushSubscriptionParams{UserID: userID, Endpoint: endpoint}))
+}
+
+// ─── Sending ──────────────────────────────────────────────────────────────────
+
+// pushPayload is what the service worker shows. Keep in step with web/public/sw.js.
+type pushPayload struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	URL   string `json:"url"`
+	// Same tag replaces an earlier alert instead of stacking (one per notification).
+	Tag string `json:"tag"`
+}
+
+const pushTimeout = 20 * time.Second
+
+// pushHTTPClient replaces the default client in tests.
+var pushHTTPClient webpush.HTTPClient
+
+// pushAsync sends notification id to its recipient's browsers in the background. Best-effort:
+// failures are logged, never surfaced. Callers must have committed the notification already.
+func pushAsync(id uuid.UUID) {
+	if !config.Env.PushEnabled() || db.Client == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
+		defer cancel()
+		sendPush(ctx, models.New(db.Client), id)
+	}()
+}
+
+func sendPush(ctx context.Context, q *models.Queries, id uuid.UUID) {
+	log := zap.L().Named("push")
+	n, err := q.GetNotificationForPush(ctx, id)
+	if err != nil {
+		log.Warn("load notification", zap.Error(err))
+		return
+	}
+	subs, err := q.ListPushSubscriptions(ctx, n.UserID)
+	if err != nil {
+		log.Warn("list subscriptions", zap.Error(err))
+		return
+	}
+	if len(subs) == 0 {
+		return
+	}
+	msg, ok := pushMessage(n)
+	if !ok {
+		return
+	}
+	body, _ := json.Marshal(msg)
+	opts := &webpush.Options{
+		Subscriber:      config.Env.VAPIDSubject,
+		VAPIDPublicKey:  config.Env.VAPIDPublicKey,
+		VAPIDPrivateKey: config.Env.VAPIDPrivateKey,
+		TTL:             int((24 * time.Hour).Seconds()),
+		Urgency:         webpush.UrgencyNormal,
+		HTTPClient:      pushHTTPClient,
+	}
+	for _, sub := range subs {
+		res, err := webpush.SendNotificationWithContext(ctx, body, &webpush.Subscription{
+			Endpoint: sub.Endpoint, Keys: webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth},
+		}, opts)
+		if err != nil {
+			log.Warn("send", zap.Error(err))
+			continue
+		}
+		res.Body.Close()
+		switch {
+		case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
+			// The browser unsubscribed or the person cleared site data: stop sending there.
+			if err := q.DeletePushSubscriptionByEndpoint(ctx, sub.Endpoint); err != nil {
+				log.Warn("delete expired subscription", zap.Error(err))
+			}
+		case res.StatusCode >= 400:
+			log.Warn("push service refused", zap.Int("status", res.StatusCode))
+		}
+	}
+}
+
+var rsvpWords = map[string]string{
+	"going": "is going to", "maybe": "might come to", "declined": "can't make it to",
+	"waitlist": "joined the waitlist for", "requested": "asked to join",
+}
+
+// pushMessage words a notification and says where tapping it goes. Keep in step with
+// describeNotification in web/src/lib/notifications.ts. ok is false for a type it doesn't know.
+func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
+	who := "Someone"
+	if n.ActorName != nil && *n.ActorName != "" {
+		who = *n.ActorName
+	}
+	trip := "your trip"
+	if n.TripTitle != nil && *n.TripTitle != "" {
+		trip = *n.TripTitle
+	}
+	tripPath := func(suffix string) string {
+		if n.TripID == nil {
+			return "/trips"
+		}
+		return "/trips/" + n.TripID.String() + suffix
+	}
+	comment := "/notifications"
+	if n.TripID != nil {
+		comment = "/explore/" + n.TripID.String() + "#comments-heading"
+		if n.CommentID != nil {
+			comment = "/explore/" + n.TripID.String() + "#comment-" + n.CommentID.String()
+		}
+	}
+	profile := "/friends"
+	if n.ActorID != nil {
+		profile = "/u/" + n.ActorID.String()
+	}
+
+	var body, url string
+	switch n.Type {
+	case "rsvp":
+		w, ok := rsvpWords[strVal(n.RsvpStatus)]
+		if !ok {
+			w = rsvpWords["going"]
+		}
+		body, url = fmt.Sprintf("%s %s %s.", who, w, trip), tripPath("/people")
+	case "rsvp_request":
+		body, url = fmt.Sprintf("%s asked to join %s.", who, trip), tripPath("/people")
+	case "waitlist_promoted":
+		body, url = fmt.Sprintf("A spot opened up: you're going to %s.", trip), tripPath("")
+	case "comment":
+		body, url = fmt.Sprintf("%s asked a question on %s.", who, trip), comment
+	case "comment_reply":
+		body, url = fmt.Sprintf("%s replied to your comment on %s.", who, trip), comment
+	case "friend_request":
+		body, url = fmt.Sprintf("%s wants to be your friend.", who), "/friends?tab=requests"
+	case "friend_accepted":
+		body, url = fmt.Sprintf("%s accepted your friend request.", who), profile
+	case "follow":
+		body, url = fmt.Sprintf("%s started following you.", who), profile
+	case "like":
+		url = "/trips"
+		if n.TripID != nil {
+			url = "/explore/" + n.TripID.String()
+		}
+		body = fmt.Sprintf("%s liked %s.", who, trip)
+	case "pool_contribution":
+		body, url = fmt.Sprintf("%s says they paid into the pool for %s. Confirm it once the money arrives.", who, trip), tripPath("/balances")
+	case "settlement_pending":
+		body, url = fmt.Sprintf("%s says they paid you back for %s. Confirm it once the money arrives.", who, trip), tripPath("/balances")
+	case "settlement_confirmed":
+		body, url = fmt.Sprintf("%s confirmed your repayment for %s.", who, trip), tripPath("/balances")
+	case "trip_invite":
+		body, url = fmt.Sprintf("%s invited you to %s.", who, trip), "/trips#invitations"
+	case "invite_accepted":
+		body, url = fmt.Sprintf("%s joined %s.", who, trip), tripPath("/people")
+	case "invite_declined":
+		body, url = fmt.Sprintf("%s declined your invitation to %s.", who, trip), tripPath("/people")
+	case "pool_started":
+		body, url = fmt.Sprintf("%s started a trip pool for %s. Pay in your share.", who, trip), tripPath("/balances#pool")
+	case "pool_reminder":
+		body, url = fmt.Sprintf("%s reminded you to pay your share into the pool for %s.", who, trip), tripPath("/balances#pool")
+	default:
+		return pushPayload{}, false
+	}
+	title := "Travelog"
+	if n.TripTitle != nil && *n.TripTitle != "" {
+		title = *n.TripTitle
+	}
+	return pushPayload{Title: title, Body: body, URL: url, Tag: n.ID.String()}, true
+}

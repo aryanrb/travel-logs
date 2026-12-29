@@ -27,6 +27,8 @@ type notifyParams struct {
 // notify records a notification unless it would notify someone about their own
 // action, or cross a block in either direction. Best-effort: a failure is logged,
 // never surfaced — a missed notification must not fail the action that caused it.
+// Also sent as a phone alert when push is set up (see push.go); every caller runs
+// outside a transaction, so the row is committed when the push goroutine reads it.
 func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 	if p.ActorID != nil && *p.ActorID == p.UserID {
 		return // never notify people about their own actions
@@ -36,7 +38,7 @@ func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 			return
 		}
 	}
-	if _, err := q.InsertNotification(ctx, models.InsertNotificationParams{
+	n, err := q.InsertNotification(ctx, models.InsertNotificationParams{
 		UserID:     p.UserID,
 		Type:       p.Type,
 		ActorID:    p.ActorID,
@@ -44,9 +46,12 @@ func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 		CommentID:  p.CommentID,
 		RsvpStatus: p.RSVPStatus,
 		SubjectID:  p.SubjectID,
-	}); err != nil {
+	})
+	if err != nil {
 		zap.L().Named("notify").Warn("insert notification", zap.Error(err))
+		return
 	}
+	pushAsync(n.ID)
 }
 
 const notificationPageSize = 30

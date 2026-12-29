@@ -141,6 +141,15 @@ type Photo struct {
 	CreatedAt time.Time  `db:"created_at" json:"created_at"`
 }
 
+type PushSubscription struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	Endpoint  string    `db:"endpoint" json:"endpoint"`
+	P256dh    string    `db:"p256dh" json:"p256dh"`
+	Auth      string    `db:"auth" json:"auth"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 type Report struct {
 	ID          uuid.UUID  `db:"id" json:"id"`
 	ReporterID  uuid.UUID  `db:"reporter_id" json:"reporter_id"`

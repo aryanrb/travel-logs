@@ -936,3 +936,23 @@ type ModAppeal struct {
 	Note      *string     `json:"note"`
 	History   []ModAction `json:"history"`
 }
+
+// ─── Web push ────────────────────────────────────────────────────────────────
+
+type PushKeyResponse struct {
+	Enabled   bool   `json:"enabled"`
+	PublicKey string `json:"public_key,omitempty"`
+}
+
+// PushSubscriptionInput is the browser's PushSubscription.toJSON(), as sent by the web app.
+type PushSubscriptionInput struct {
+	Endpoint string `json:"endpoint"`
+	Keys     struct {
+		P256dh string `json:"p256dh"`
+		Auth   string `json:"auth"`
+	} `json:"keys"`
+}
+
+type PushUnsubscribeInput struct {
+	Endpoint string `json:"endpoint"`
+}

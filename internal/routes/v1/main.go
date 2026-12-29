@@ -20,6 +20,9 @@ var suspendedWrites = map[string]bool{
 	"DELETE " + Prefix + "/trips/:id/settlements/:sid":       true,
 	"POST " + Prefix + "/me/notifications/read":              true,
 	"POST " + Prefix + "/me/appeal":                          true,
+	// Suspended people still get notifications, so they may manage phone alerts.
+	"POST " + Prefix + "/me/push-subscriptions":   true,
+	"DELETE " + Prefix + "/me/push-subscriptions": true,
 }
 
 // Load mounts all v1 routes. Auth (register/login) is public; everything else
@@ -43,6 +46,7 @@ func Load(router *echo.Group) {
 	nh := handlers.NewNotificationHandler()
 	chat := handlers.NewChatHandler()
 	mod := handlers.NewModerationHandler()
+	push := handlers.NewPushHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	// Google is the only way in: email/password sign-up and login are switched off.
@@ -74,6 +78,9 @@ func Load(router *echo.Group) {
 	p.POST("/reports", ppl.Report)
 	p.GET("/me/notifications", nh.List)
 	p.POST("/me/notifications/read", nh.MarkRead)
+	p.GET("/push/key", push.Key) // {enabled, public_key}
+	p.POST("/me/push-subscriptions", push.Subscribe)
+	p.DELETE("/me/push-subscriptions", push.Unsubscribe)
 	p.GET("/me", ah.Me)
 	p.PUT("/me", ah.UpdateProfile)
 	p.POST("/me/appeal", mod.Appeal)

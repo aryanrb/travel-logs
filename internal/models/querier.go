@@ -53,6 +53,9 @@ type Querier interface {
 	DeleteParticipant(ctx context.Context, id uuid.UUID) error
 	DeletePhoto(ctx context.Context, id uuid.UUID) error
 	DeletePool(ctx context.Context, tripID uuid.UUID) error
+	DeletePushSubscription(ctx context.Context, arg DeletePushSubscriptionParams) error
+	// The push service says the browser has gone away.
+	DeletePushSubscriptionByEndpoint(ctx context.Context, endpoint string) error
 	DeleteRSVP(ctx context.Context, id uuid.UUID) error
 	// A repayment between the two accounts becomes one to themselves, which changes no balance.
 	DeleteSelfSettlements(ctx context.Context, arg DeleteSelfSettlementsParams) (int64, error)
@@ -78,6 +81,8 @@ type Querier interface {
 	GetFriendshipPair(ctx context.Context, arg GetFriendshipPairParams) (Friendship, error)
 	GetInviteLinkByToken(ctx context.Context, token string) (InviteLink, error)
 	GetInviteLinkByTrip(ctx context.Context, tripID uuid.UUID) (InviteLink, error)
+	// One notification with the names a push needs to say what happened.
+	GetNotificationForPush(ctx context.Context, id uuid.UUID) (GetNotificationForPushRow, error)
 	GetParticipant(ctx context.Context, id uuid.UUID) (TripParticipant, error)
 	GetParticipantByToken(ctx context.Context, inviteToken *string) (TripParticipant, error)
 	GetParticipantByTripUser(ctx context.Context, arg GetParticipantByTripUserParams) (TripParticipant, error)
@@ -182,6 +187,7 @@ type Querier interface {
 	// ponytail: returns the whole public set (frontend loads all today); add a SQL
 	// keyset page here if the public corpus ever gets large.
 	ListPublicTripsForExplore(ctx context.Context, arg ListPublicTripsForExploreParams) ([]ListPublicTripsForExploreRow, error)
+	ListPushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscription, error)
 	ListRSVPs(ctx context.Context, tripID uuid.UUID) ([]ListRSVPsRow, error)
 	ListReports(ctx context.Context, arg ListReportsParams) ([]Report, error)
 	// Same row shape as ListPublicTrips, newest-saved first, public trips only.
@@ -268,6 +274,7 @@ type Querier interface {
 	// insert (keeps the current token on update; use ResetInviteLinkToken to rotate).
 	UpsertInviteLink(ctx context.Context, arg UpsertInviteLinkParams) (InviteLink, error)
 	UpsertPool(ctx context.Context, arg UpsertPoolParams) (TripPool, error)
+	UpsertPushSubscription(ctx context.Context, arg UpsertPushSubscriptionParams) error
 	// invited_by is kept once set: whoever first brought someone keeps the credit.
 	UpsertRSVP(ctx context.Context, arg UpsertRSVPParams) (Rsvp, error)
 	// RSVP Going/Maybe grants accepted access with the given role, creating or

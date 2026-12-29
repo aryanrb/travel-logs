@@ -208,6 +208,19 @@ about your own comment.
 | GET | `/v1/me/notifications?cursor=` | user | `{notifications: [...], unread, next_cursor}`, **newest first**. `unread` = total unread (not just this page). Poll-friendly (indexed on `(user_id, read, created_at)`). |
 | POST | `/v1/me/notifications/read` | user | Body `{ids?: [...]}`. Marks those read, or **all** when `ids` is absent/empty. |
 
+### Phone alerts (web push)
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/v1/push/key` | user | `{enabled, public_key?}`. `enabled` is false when the server has no VAPID keys; the app then hides the alerts switch. |
+| POST | `/v1/me/push-subscriptions` | user (also while suspended) | Body: the browser's `PushSubscription.toJSON()`, `{endpoint, keys: {p256dh, auth}}`. Upserts on `endpoint`: a browser already saved for another account moves to the caller. **400** while push is off or for a non-https endpoint. |
+| DELETE | `/v1/me/push-subscriptions` | user (also while suspended) | Body `{endpoint}`. Forgets that browser if it's the caller's. |
+
+Every notification below is also pushed, best-effort and in the background, to each of the
+recipient's saved browsers as `{title, body, url, tag}` (title = trip title or "Travelog", `url` = the
+page to open, `tag` = notification id). A `404`/`410` from the push service deletes that browser.
+Configure with `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`make vapid-keys` prints a pair).
+
 Each notification: `{id, type, actor: {id,name,photo_url} | null, trip: {id,title}
 | null, comment_id, rsvp_status, subject_id?, created_at, read}`. `subject_id` is what
 it's about, so it can be acted on in place: the participant (`trip_invite`), the RSVP

@@ -22,3 +22,11 @@ UPDATE notifications SET read = true WHERE user_id = @user_id AND read = false;
 
 -- name: MarkNotificationsRead :exec
 UPDATE notifications SET read = true WHERE user_id = @user_id AND id = ANY(@ids::uuid[]);
+
+-- name: GetNotificationForPush :one
+-- One notification with the names a push needs to say what happened.
+SELECT n.*, a.name AS actor_name, t.title AS trip_title
+FROM notifications n
+LEFT JOIN users a ON a.id = n.actor_id
+LEFT JOIN trips t ON t.id = n.trip_id
+WHERE n.id = @id;

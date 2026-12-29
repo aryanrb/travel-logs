@@ -23,6 +23,50 @@ func (q *Queries) CountUnreadNotifications(ctx context.Context, userID uuid.UUID
 	return column_1, err
 }
 
+const getNotificationForPush = `-- name: GetNotificationForPush :one
+SELECT n.id, n.user_id, n.type, n.actor_id, n.trip_id, n.comment_id, n.rsvp_status, n.read, n.created_at, n.subject_id, a.name AS actor_name, t.title AS trip_title
+FROM notifications n
+LEFT JOIN users a ON a.id = n.actor_id
+LEFT JOIN trips t ON t.id = n.trip_id
+WHERE n.id = $1
+`
+
+type GetNotificationForPushRow struct {
+	ID         uuid.UUID  `db:"id" json:"id"`
+	UserID     uuid.UUID  `db:"user_id" json:"user_id"`
+	Type       string     `db:"type" json:"type"`
+	ActorID    *uuid.UUID `db:"actor_id" json:"actor_id"`
+	TripID     *uuid.UUID `db:"trip_id" json:"trip_id"`
+	CommentID  *uuid.UUID `db:"comment_id" json:"comment_id"`
+	RsvpStatus *string    `db:"rsvp_status" json:"rsvp_status"`
+	Read       bool       `db:"read" json:"read"`
+	CreatedAt  time.Time  `db:"created_at" json:"created_at"`
+	SubjectID  *uuid.UUID `db:"subject_id" json:"subject_id"`
+	ActorName  *string    `db:"actor_name" json:"actor_name"`
+	TripTitle  *string    `db:"trip_title" json:"trip_title"`
+}
+
+// One notification with the names a push needs to say what happened.
+func (q *Queries) GetNotificationForPush(ctx context.Context, id uuid.UUID) (GetNotificationForPushRow, error) {
+	row := q.db.QueryRow(ctx, getNotificationForPush, id)
+	var i GetNotificationForPushRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Type,
+		&i.ActorID,
+		&i.TripID,
+		&i.CommentID,
+		&i.RsvpStatus,
+		&i.Read,
+		&i.CreatedAt,
+		&i.SubjectID,
+		&i.ActorName,
+		&i.TripTitle,
+	)
+	return i, err
+}
+
 const insertNotification = `-- name: InsertNotification :one
 INSERT INTO notifications (user_id, type, actor_id, trip_id, comment_id, rsvp_status, subject_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7)

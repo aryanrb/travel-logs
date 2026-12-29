@@ -58,6 +58,7 @@ type Querier interface {
 	DeleteExpense(ctx context.Context, id uuid.UUID) error
 	DeleteFollowsBothWays(ctx context.Context, arg DeleteFollowsBothWaysParams) error
 	DeleteFriendshipPair(ctx context.Context, arg DeleteFriendshipPairParams) error
+	DeleteMutedTypes(ctx context.Context, userID uuid.UUID) error
 	DeleteParticipant(ctx context.Context, id uuid.UUID) error
 	DeletePhoto(ctx context.Context, id uuid.UUID) error
 	DeletePool(ctx context.Context, tripID uuid.UUID) error
@@ -129,6 +130,7 @@ type Querier interface {
 	InsertExpense(ctx context.Context, arg InsertExpenseParams) (Expense, error)
 	InsertFriendRequest(ctx context.Context, arg InsertFriendRequestParams) error
 	InsertModerationAction(ctx context.Context, arg InsertModerationActionParams) error
+	InsertMutedType(ctx context.Context, arg InsertMutedTypeParams) error
 	InsertNotification(ctx context.Context, arg InsertNotificationParams) (Notification, error)
 	InsertParticipant(ctx context.Context, arg InsertParticipantParams) (TripParticipant, error)
 	InsertPhoto(ctx context.Context, arg InsertPhotoParams) (Photo, error)
@@ -150,6 +152,7 @@ type Querier interface {
 	IsSaved(ctx context.Context, arg IsSavedParams) (bool, error)
 	// The owner or an accepted participant with an account: who a to-do can be given to.
 	IsTripMember(ctx context.Context, arg IsTripMemberParams) (bool, error)
+	IsTripMuted(ctx context.Context, arg IsTripMutedParams) (bool, error)
 	LatestAppealSince(ctx context.Context, arg LatestAppealSinceParams) (Appeal, error)
 	Like(ctx context.Context, arg LikeParams) error
 	LikedTripIDsFor(ctx context.Context, arg LikedTripIDsForParams) ([]uuid.UUID, error)
@@ -178,6 +181,8 @@ type Querier interface {
 	ListLatestPublicComments(ctx context.Context, arg ListLatestPublicCommentsParams) ([]ListLatestPublicCommentsRow, error)
 	ListLatestPublicTrips(ctx context.Context, arg ListLatestPublicTripsParams) ([]ListLatestPublicTripsRow, error)
 	ListModerationActions(ctx context.Context, userID uuid.UUID) ([]ModerationAction, error)
+	ListMutedTrips(ctx context.Context, userID uuid.UUID) ([]ListMutedTripsRow, error)
+	ListMutedTypes(ctx context.Context, userID uuid.UUID) ([]string, error)
 	// Pending invitations addressed to this user, by account or by their email.
 	ListMyInvites(ctx context.Context, arg ListMyInvitesParams) ([]ListMyInvitesRow, error)
 	// Newest first, keyset-paged on the optional `before` cursor.
@@ -226,6 +231,7 @@ type Querier interface {
 	MoveSettlementsFrom(ctx context.Context, arg MoveSettlementsFromParams) error
 	MoveSettlementsTo(ctx context.Context, arg MoveSettlementsToParams) error
 	MoveShares(ctx context.Context, arg MoveSharesParams) error
+	MuteTrip(ctx context.Context, arg MuteTripParams) error
 	// Sum of completed contributions into the pool.
 	PoolCollected(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Everyone asked to pay into the pool: accepted members who share costs, the
@@ -238,6 +244,8 @@ type Querier interface {
 	PoolsDue(ctx context.Context, tomorrow time.Time) ([]PoolsDueRow, error)
 	PublicCategoryBreakdown(ctx context.Context, tripID uuid.UUID) ([]PublicCategoryBreakdownRow, error)
 	PublicTotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Whether this person has muted phone alerts of this type, or for this trip.
+	PushMuted(ctx context.Context, arg PushMutedParams) (bool, error)
 	// Going includes the owner unless they're only organising.
 	RSVPCounts(ctx context.Context, tripID uuid.UUID) (RSVPCountsRow, error)
 	RecordUsage(ctx context.Context, arg RecordUsageParams) error
@@ -280,6 +288,7 @@ type Querier interface {
 	Unblock(ctx context.Context, arg UnblockParams) error
 	Unfollow(ctx context.Context, arg UnfollowParams) error
 	Unlike(ctx context.Context, arg UnlikeParams) error
+	UnmuteTrip(ctx context.Context, arg UnmuteTripParams) error
 	UnpublishTrip(ctx context.Context, id uuid.UUID) error
 	UnsaveTrip(ctx context.Context, arg UnsaveTripParams) error
 	UpdateComment(ctx context.Context, arg UpdateCommentParams) (Comment, error)

@@ -570,6 +570,11 @@ on every expense response.
 
 ## Nested expense on entries & journeys
 
+**Phone-alert settings.** `GET /v1/me/alert-settings` → `{muted_types: [type], muted_trips: [{id, title}]}`.
+`PUT /v1/me/alert-settings` with `{muted_types}` replaces the list (snake_case names, at most 60).
+`GET`/`PUT /v1/trips/:id/mute` (any member) reads or sets `{muted}` for that trip. A muted type or trip
+still creates the in-app notification; only the phone push is skipped. Both writes are allowed while suspended.
+
 **Similar trips.** `GET /v1/public/trips/:id/similar` (auth optional; **404** unless the trip is public)
 returns `{trips: [...]}`: up to four other public trips in the Explore list shape, best first. Score: 3 per
 shared destination name (case-insensitive), +2 same `trip_type`, +1 lengths within two days; a trip needs a

@@ -95,6 +95,12 @@ func sendPush(ctx context.Context, q *models.Queries, id uuid.UUID) {
 		log.Warn("load notification", zap.Error(err))
 		return
 	}
+	// Muted types and trips still show in the app; they just don't buzz the phone.
+	if muted, err := q.PushMuted(ctx, models.PushMutedParams{UserID: n.UserID, Type: n.Type, TripID: n.TripID}); err != nil {
+		log.Warn("muted", zap.Error(err))
+	} else if muted {
+		return
+	}
 	subs, err := q.ListPushSubscriptions(ctx, n.UserID)
 	if err != nil {
 		log.Warn("list subscriptions", zap.Error(err))

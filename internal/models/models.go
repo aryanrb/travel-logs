@@ -151,6 +151,16 @@ type Photo struct {
 	CreatedAt time.Time  `db:"created_at" json:"created_at"`
 }
 
+type PushMutedTrip struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+type PushMutedType struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Type   string    `db:"type" json:"type"`
+}
+
 type PushSubscription struct {
 	ID        uuid.UUID `db:"id" json:"id"`
 	UserID    uuid.UUID `db:"user_id" json:"user_id"`

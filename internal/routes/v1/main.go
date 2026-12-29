@@ -23,6 +23,8 @@ var suspendedWrites = map[string]bool{
 	// Suspended people still get notifications, so they may manage phone alerts.
 	"POST " + Prefix + "/me/push-subscriptions":   true,
 	"DELETE " + Prefix + "/me/push-subscriptions": true,
+	"PUT " + Prefix + "/me/alert-settings":        true,
+	"PUT " + Prefix + "/trips/:id/mute":           true,
 }
 
 // Load mounts all v1 routes. Auth (register/login) is public; everything else
@@ -49,6 +51,7 @@ func Load(router *echo.Group) {
 	push := handlers.NewPushHandler()
 	rem := handlers.NewRemindersHandler()
 	todos := handlers.NewTodoHandler()
+	alerts := handlers.NewAlertSettingsHandler()
 	pay := handlers.NewPaymentHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
@@ -86,6 +89,8 @@ func Load(router *echo.Group) {
 	p.GET("/push/key", push.Key) // {enabled, public_key}
 	p.POST("/me/push-subscriptions", push.Subscribe)
 	p.DELETE("/me/push-subscriptions", push.Unsubscribe)
+	p.GET("/me/alert-settings", alerts.Get)
+	p.PUT("/me/alert-settings", alerts.SetTypes)
 	p.GET("/me", ah.Me)
 	p.PUT("/me", ah.UpdateProfile)
 	p.PUT("/me/payment", pay.Set) // {payment_qr, payment_note}; both replaced, empty clears
@@ -136,6 +141,10 @@ func Load(router *echo.Group) {
 	t.POST("/:id/messages", chat.Post)
 	t.POST("/:id/messages/read", chat.MarkRead)
 	t.DELETE("/:id/messages/:messageId", chat.Delete)
+
+	// Phone alerts for this trip, per person
+	t.GET("/:id/mute", alerts.TripMuted)
+	t.PUT("/:id/mute", alerts.MuteTrip)
 
 	// Shared to-do list (everyone reads; contributors add and edit; the assignee can tick off)
 	t.GET("/:id/todos", todos.List)

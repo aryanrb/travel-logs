@@ -1025,3 +1025,20 @@ type UsageReport struct {
 	Events []UsageCount `json:"events"`
 	Funnel []UsageStep  `json:"funnel"`
 }
+
+// ─── Phone-alert settings ───────────────────────────────────────────────────
+
+type MutedTrip struct {
+	ID    uuid.UUID `json:"id"`
+	Title string    `json:"title"`
+}
+
+// AlertSettings: notification types and trips whose phone alerts are off (in-app notifications stay).
+type AlertSettings struct {
+	MutedTypes []string    `json:"muted_types"`
+	MutedTrips []MutedTrip `json:"muted_trips"`
+}
+
+type TripMute struct {
+	Muted bool `json:"muted"`
+}

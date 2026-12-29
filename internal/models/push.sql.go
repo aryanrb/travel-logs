@@ -11,6 +11,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteMutedTypes = `-- name: DeleteMutedTypes :exec
+DELETE FROM push_muted_types WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMutedTypes(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMutedTypes, userID)
+	return err
+}
+
 const deletePushSubscription = `-- name: DeletePushSubscription :exec
 DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2
 `
@@ -33,6 +42,90 @@ DELETE FROM push_subscriptions WHERE endpoint = $1
 func (q *Queries) DeletePushSubscriptionByEndpoint(ctx context.Context, endpoint string) error {
 	_, err := q.db.Exec(ctx, deletePushSubscriptionByEndpoint, endpoint)
 	return err
+}
+
+const insertMutedType = `-- name: InsertMutedType :exec
+INSERT INTO push_muted_types (user_id, type) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type InsertMutedTypeParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Type   string    `db:"type" json:"type"`
+}
+
+func (q *Queries) InsertMutedType(ctx context.Context, arg InsertMutedTypeParams) error {
+	_, err := q.db.Exec(ctx, insertMutedType, arg.UserID, arg.Type)
+	return err
+}
+
+const isTripMuted = `-- name: IsTripMuted :one
+SELECT EXISTS (SELECT 1 FROM push_muted_trips WHERE user_id = $1 AND trip_id = $2)::boolean
+`
+
+type IsTripMutedParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+func (q *Queries) IsTripMuted(ctx context.Context, arg IsTripMutedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isTripMuted, arg.UserID, arg.TripID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const listMutedTrips = `-- name: ListMutedTrips :many
+SELECT t.id, t.title FROM push_muted_trips m JOIN trips t ON t.id = m.trip_id
+WHERE m.user_id = $1 ORDER BY t.title
+`
+
+type ListMutedTripsRow struct {
+	ID    uuid.UUID `db:"id" json:"id"`
+	Title string    `db:"title" json:"title"`
+}
+
+func (q *Queries) ListMutedTrips(ctx context.Context, userID uuid.UUID) ([]ListMutedTripsRow, error) {
+	rows, err := q.db.Query(ctx, listMutedTrips, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMutedTripsRow{}
+	for rows.Next() {
+		var i ListMutedTripsRow
+		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMutedTypes = `-- name: ListMutedTypes :many
+SELECT type FROM push_muted_types WHERE user_id = $1 ORDER BY type
+`
+
+func (q *Queries) ListMutedTypes(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listMutedTypes, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var type_ string
+		if err := rows.Scan(&type_); err != nil {
+			return nil, err
+		}
+		items = append(items, type_)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPushSubscriptions = `-- name: ListPushSubscriptions :many
@@ -64,6 +157,53 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, userID uuid.UUID) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const muteTrip = `-- name: MuteTrip :exec
+INSERT INTO push_muted_trips (user_id, trip_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type MuteTripParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+func (q *Queries) MuteTrip(ctx context.Context, arg MuteTripParams) error {
+	_, err := q.db.Exec(ctx, muteTrip, arg.UserID, arg.TripID)
+	return err
+}
+
+const pushMuted = `-- name: PushMuted :one
+SELECT (EXISTS (SELECT 1 FROM push_muted_types m WHERE m.user_id = $1 AND m.type = $2::text)
+     OR EXISTS (SELECT 1 FROM push_muted_trips m WHERE m.user_id = $1 AND m.trip_id = $3::uuid))::boolean AS muted
+`
+
+type PushMutedParams struct {
+	UserID uuid.UUID  `db:"user_id" json:"user_id"`
+	Type   string     `db:"type" json:"type"`
+	TripID *uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+// Whether this person has muted phone alerts of this type, or for this trip.
+func (q *Queries) PushMuted(ctx context.Context, arg PushMutedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, pushMuted, arg.UserID, arg.Type, arg.TripID)
+	var muted bool
+	err := row.Scan(&muted)
+	return muted, err
+}
+
+const unmuteTrip = `-- name: UnmuteTrip :exec
+DELETE FROM push_muted_trips WHERE user_id = $1 AND trip_id = $2
+`
+
+type UnmuteTripParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+func (q *Queries) UnmuteTrip(ctx context.Context, arg UnmuteTripParams) error {
+	_, err := q.db.Exec(ctx, unmuteTrip, arg.UserID, arg.TripID)
+	return err
 }
 
 const upsertPushSubscription = `-- name: UpsertPushSubscription :exec

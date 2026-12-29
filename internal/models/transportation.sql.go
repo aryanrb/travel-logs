@@ -22,7 +22,7 @@ func (q *Queries) DeleteTransport(ctx context.Context, id uuid.UUID) error {
 }
 
 const getTransport = `-- name: GetTransport :one
-SELECT id, trip_id, entry_id, expense_id, type, start_point, destination, depart_at, distance_km, duration_min, cost_amount, notes, created_by, created_at, start_lat, start_lng, destination_lat, destination_lng FROM transportation WHERE id = $1
+SELECT id, trip_id, entry_id, expense_id, type, start_point, destination, depart_at, distance_km, duration_min, cost_amount, notes, created_by, created_at, start_lat, start_lng, destination_lat, destination_lng, planned FROM transportation WHERE id = $1
 `
 
 func (q *Queries) GetTransport(ctx context.Context, id uuid.UUID) (Transportation, error) {
@@ -47,6 +47,7 @@ func (q *Queries) GetTransport(ctx context.Context, id uuid.UUID) (Transportatio
 		&i.StartLng,
 		&i.DestinationLat,
 		&i.DestinationLng,
+		&i.Planned,
 	)
 	return i, err
 }
@@ -55,13 +56,13 @@ const insertTransport = `-- name: InsertTransport :one
 INSERT INTO transportation (
     trip_id, entry_id, expense_id, type, start_point, destination,
     depart_at, distance_km, duration_min, cost_amount, notes, created_by,
-    start_lat, start_lng, destination_lat, destination_lng
+    start_lat, start_lng, destination_lat, destination_lng, planned
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11, $12,
-    $13, $14, $15, $16
+    $13, $14, $15, $16, $17
 )
-RETURNING id, trip_id, entry_id, expense_id, type, start_point, destination, depart_at, distance_km, duration_min, cost_amount, notes, created_by, created_at, start_lat, start_lng, destination_lat, destination_lng
+RETURNING id, trip_id, entry_id, expense_id, type, start_point, destination, depart_at, distance_km, duration_min, cost_amount, notes, created_by, created_at, start_lat, start_lng, destination_lat, destination_lng, planned
 `
 
 type InsertTransportParams struct {
@@ -81,6 +82,7 @@ type InsertTransportParams struct {
 	StartLng       *float64   `db:"start_lng" json:"start_lng"`
 	DestinationLat *float64   `db:"destination_lat" json:"destination_lat"`
 	DestinationLng *float64   `db:"destination_lng" json:"destination_lng"`
+	Planned        bool       `db:"planned" json:"planned"`
 }
 
 func (q *Queries) InsertTransport(ctx context.Context, arg InsertTransportParams) (Transportation, error) {
@@ -101,6 +103,7 @@ func (q *Queries) InsertTransport(ctx context.Context, arg InsertTransportParams
 		arg.StartLng,
 		arg.DestinationLat,
 		arg.DestinationLng,
+		arg.Planned,
 	)
 	var i Transportation
 	err := row.Scan(
@@ -122,12 +125,13 @@ func (q *Queries) InsertTransport(ctx context.Context, arg InsertTransportParams
 		&i.StartLng,
 		&i.DestinationLat,
 		&i.DestinationLng,
+		&i.Planned,
 	)
 	return i, err
 }
 
 const listTransport = `-- name: ListTransport :many
-SELECT id, trip_id, entry_id, expense_id, type, start_point, destination, depart_at, distance_km, duration_min, cost_amount, notes, created_by, created_at, start_lat, start_lng, destination_lat, destination_lng FROM transportation WHERE trip_id = $1 ORDER BY depart_at NULLS LAST, created_at
+SELECT id, trip_id, entry_id, expense_id, type, start_point, destination, depart_at, distance_km, duration_min, cost_amount, notes, created_by, created_at, start_lat, start_lng, destination_lat, destination_lng, planned FROM transportation WHERE trip_id = $1 ORDER BY depart_at NULLS LAST, created_at
 `
 
 func (q *Queries) ListTransport(ctx context.Context, tripID uuid.UUID) ([]Transportation, error) {
@@ -158,6 +162,7 @@ func (q *Queries) ListTransport(ctx context.Context, tripID uuid.UUID) ([]Transp
 			&i.StartLng,
 			&i.DestinationLat,
 			&i.DestinationLng,
+			&i.Planned,
 		); err != nil {
 			return nil, err
 		}
@@ -172,7 +177,7 @@ func (q *Queries) ListTransport(ctx context.Context, tripID uuid.UUID) ([]Transp
 const transportBreakdown = `-- name: TransportBreakdown :many
 SELECT type, COUNT(*) AS count, COALESCE(SUM(distance_km), 0)::double precision AS total_distance_km
 FROM transportation
-WHERE trip_id = $1
+WHERE trip_id = $1 AND NOT planned -- journeys still in the plan haven't been travelled
 GROUP BY type
 `
 
@@ -217,8 +222,9 @@ UPDATE transportation SET
     start_lat = $11,
     start_lng = $12,
     destination_lat = $13,
-    destination_lng = $14
-WHERE id = $15
+    destination_lng = $14,
+    planned = CASE WHEN $15::boolean THEN $16::boolean ELSE planned END
+WHERE id = $17
 `
 
 type UpdateTransportParams struct {
@@ -236,6 +242,8 @@ type UpdateTransportParams struct {
 	StartLng       *float64   `db:"start_lng" json:"start_lng"`
 	DestinationLat *float64   `db:"destination_lat" json:"destination_lat"`
 	DestinationLng *float64   `db:"destination_lng" json:"destination_lng"`
+	SetPlan        bool       `db:"set_plan" json:"set_plan"`
+	Planned        bool       `db:"planned" json:"planned"`
 	ID             uuid.UUID  `db:"id" json:"id"`
 }
 
@@ -255,6 +263,8 @@ func (q *Queries) UpdateTransport(ctx context.Context, arg UpdateTransportParams
 		arg.StartLng,
 		arg.DestinationLat,
 		arg.DestinationLng,
+		arg.SetPlan,
+		arg.Planned,
 		arg.ID,
 	)
 	return err

@@ -562,9 +562,18 @@ func (s *PublicService) GetTrip(ctx context.Context, tripID uuid.UUID, viewerID 
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	trans := make([]types.PublicTransport, len(rawTrans))
-	for i, t := range rawTrans {
-		trans[i] = toPublicTransport(t, trip.ShowCostsPublic)
+	// Journeys still in the plan aren't part of the published trip, and neither are journeys inside a
+	// planned activity (which is left out above, so they'd point at nothing).
+	shown := make(map[uuid.UUID]bool, len(entries))
+	for _, e := range entries {
+		shown[e.ID] = true
+	}
+	trans := make([]types.PublicTransport, 0, len(rawTrans))
+	for _, t := range rawTrans {
+		if t.Planned || (t.EntryID != nil && !shown[*t.EntryID]) {
+			continue
+		}
+		trans = append(trans, toPublicTransport(t, trip.ShowCostsPublic))
 	}
 
 	rawPhotos, err := s.q.ListTripPhotos(ctx, tripID)
@@ -706,11 +715,17 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 	}
 
 	for _, j := range journeys {
+		// Same as the public page: no unfinished journeys, nor journeys inside an unfinished activity.
+		if j.Planned {
+			continue
+		}
 		var entryID *uuid.UUID
 		if j.EntryID != nil {
-			if nid, ok := entryMap[*j.EntryID]; ok {
-				entryID = &nid
+			nid, ok := entryMap[*j.EntryID]
+			if !ok {
+				continue
 			}
+			entryID = &nid
 		}
 		if _, err := qtx.InsertTransport(ctx, models.InsertTransportParams{
 			TripID:         trip.ID,
@@ -729,6 +744,7 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 			StartLng:       j.StartLng,
 			DestinationLat: j.DestinationLat,
 			DestinationLng: j.DestinationLng,
+			Planned:        true, // a copy is a plan: nobody has travelled it yet
 		}); err != nil {
 			return nil, apperror.FromDB(err)
 		}

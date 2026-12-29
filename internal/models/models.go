@@ -260,6 +260,7 @@ type Transportation struct {
 	StartLng       *float64   `db:"start_lng" json:"start_lng"`
 	DestinationLat *float64   `db:"destination_lat" json:"destination_lat"`
 	DestinationLng *float64   `db:"destination_lng" json:"destination_lng"`
+	Planned        bool       `db:"planned" json:"planned"`
 }
 
 type Trip struct {

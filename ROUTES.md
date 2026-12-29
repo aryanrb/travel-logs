@@ -571,6 +571,11 @@ on every expense response.
 
 ## Nested expense on entries & journeys
 
+**Planned journeys.** Journeys take `planned` like activities (sent on create; on update it changes only
+when sent). A planned journey's `cost_amount` is an estimate; it can't carry `expense` or `expense_id`
+(422), and a journey with a linked expense can't go back to planned. Planned journeys, and journeys inside
+a planned activity, are left out of the summary, the public page and copies; copied journeys start planned.
+
 **Names on public trips.** A public trip shows the organiser in full and other members by first name
 only. `GET`/`PUT /v1/trips/:id/public-name` with `{hidden}` lets a member appear as "A traveller"
 instead; the organiser gets `{organiser: true}` and can't hide.

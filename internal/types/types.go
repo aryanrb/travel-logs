@@ -265,6 +265,9 @@ type TransportInput struct {
 	StartLng       *float64   `json:"start_lng"`
 	DestinationLat *float64   `json:"destination_lat"`
 	DestinationLng *float64   `json:"destination_lng"`
+	// Part of the plan, not travelled yet: cost_amount is then only an estimate, and no expense can be
+	// attached. On update it changes only when sent.
+	Planned *bool `json:"planned"`
 	// Optional nested expense: created first, then the journey is saved with
 	// expense_id set to it (overriding any expense_id above), in one transaction.
 	Expense *ExpenseInput `json:"expense"`

@@ -86,6 +86,9 @@ func (s *TransportService) Create(ctx context.Context, tripID, userID uuid.UUID,
 	if err := validateCoords(in.DestinationLat, in.DestinationLng); err != nil {
 		return nil, err
 	}
+	if err := validateJourneyPlan(in); err != nil {
+		return nil, err
+	}
 	var created models.Transportation
 	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		expenseID, err := s.nestedExpenseID(ctx, qtx, tripID, userID, trip, in)
@@ -112,6 +115,7 @@ func (s *TransportService) Create(ctx context.Context, tripID, userID uuid.UUID,
 			StartLng:       in.StartLng,
 			DestinationLat: in.DestinationLat,
 			DestinationLng: in.DestinationLng,
+			Planned:        in.Planned != nil && *in.Planned,
 		})
 		if err != nil {
 			return nil, apperror.FromDB(err)
@@ -126,7 +130,25 @@ func (s *TransportService) Create(ctx context.Context, tripID, userID uuid.UUID,
 	if in.Expense != nil {
 		afterExpenseSaved(ctx, s.q, tripID, userID)
 	}
+	if created.Planned {
+		recordUsage(ctx, s.q, usagePlanAdded, tripID)
+	}
 	return &created, nil
+}
+
+// validateJourneyPlan: a planned journey hasn't happened, so its cost is only an estimate and can't be
+// split as an expense.
+func validateJourneyPlan(in types.TransportInput) error {
+	if in.Planned == nil || !*in.Planned {
+		return nil
+	}
+	if in.Expense != nil || in.ExpenseID != nil {
+		return apperror.UnprocessableEntity("a planned journey can't have a shared cost yet; mark it done first")
+	}
+	if in.CostAmount != nil && *in.CostAmount <= 0 {
+		return apperror.UnprocessableEntity("cost_amount must be greater than zero")
+	}
+	return nil
 }
 
 func (s *TransportService) List(ctx context.Context, tripID, userID uuid.UUID) ([]models.Transportation, error) {
@@ -175,6 +197,12 @@ func (s *TransportService) Update(ctx context.Context, tripID, id, userID uuid.U
 	if err := validateCoords(in.DestinationLat, in.DestinationLng); err != nil {
 		return err
 	}
+	if err := validateJourneyPlan(in); err != nil {
+		return err
+	}
+	if in.Planned != nil && *in.Planned && t.ExpenseID != nil {
+		return apperror.UnprocessableEntity("a journey with a shared cost has happened; it can't go back to the plan")
+	}
 	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		expenseID, err := s.nestedExpenseID(ctx, qtx, tripID, userID, trip, in)
 		if err != nil {
@@ -198,6 +226,8 @@ func (s *TransportService) Update(ctx context.Context, tripID, id, userID uuid.U
 			StartLng:       in.StartLng,
 			DestinationLat: in.DestinationLat,
 			DestinationLng: in.DestinationLng,
+			SetPlan:        in.Planned != nil,
+			Planned:        in.Planned != nil && *in.Planned,
 			ID:             id,
 		}); err != nil {
 			return nil, apperror.FromDB(err)

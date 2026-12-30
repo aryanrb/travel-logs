@@ -611,7 +611,9 @@ return both. A planned entry is part of the plan, not done yet; its estimate is 
 never touches balances. On `PUT`, the two change only when `planned` is sent (a missing
 `estimated_cost` then clears it), so older clients' edits keep the plan. Planned entries are left out
 of the public trip page, the summary's `timeline_entries` count, and copies. Copying a public trip makes
-its activities planned (without estimates: per-activity costs aren't public).
+its activities planned (without estimates: per-activity costs aren't public). Like a planned journey, a
+planned entry can't carry a nested `expense`, and an expense can't be newly linked to it via `entry_id`
+(422); an entry with linked expenses can't go back to planned (422).
 
 `POST`/`PUT` on `/entries` and `/transportation` accept an optional `expense`
 object (same shape/validation as the expense body). For entries the expense is

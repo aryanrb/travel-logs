@@ -14,6 +14,9 @@ RETURNING *;
 -- name: GetExpense :one
 SELECT * FROM expenses WHERE id = @id;
 
+-- name: EntryHasExpenses :one
+SELECT EXISTS (SELECT 1 FROM expenses WHERE entry_id = @entry_id)::boolean AS has;
+
 -- name: ListExpenses :many
 SELECT * FROM expenses WHERE trip_id = @trip_id ORDER BY expense_date DESC, created_at DESC;
 

@@ -186,3 +186,52 @@ func TestPlannedJourneys(t *testing.T) {
 		t.Fatal("still planned after marking done")
 	}
 }
+
+// A planned activity hasn't happened, so like a planned journey it can't carry a shared cost:
+// not nested on create or edit, not linked from the expense side, and an activity that already
+// has a cost can't go back to the plan.
+func TestPlannedEntryNoExpense(t *testing.T) {
+	e := newPubEnv(t)
+	tl := NewTimelineService()
+	exp := NewExpenseService()
+	owner := e.user("owner")
+	trip := e.trip(owner, "Plan", tp(d(2026, 4, 1)), tp(d(2026, 4, 5)))
+	day := types.Date(d(2026, 4, 2))
+	cost := func() *types.ExpenseInput {
+		return &types.ExpenseInput{Title: "Tea", Amount: 5000, Date: day, PaidBy: types.PartyRef{UserID: uptr(owner)},
+			SplitMethod: "equal", SharedAmong: []types.ShareInput{{UserID: uptr(owner)}}}
+	}
+
+	_, err := tl.CreateEntry(e.ctx, trip, owner, types.EntryInput{Title: "Sunrise", EntryDate: day, Planned: bp(true), Expense: cost()})
+	wantStatus(t, err, 422)
+
+	plan, err := tl.CreateEntry(e.ctx, trip, owner, types.EntryInput{Title: "Sunrise", EntryDate: day, Planned: bp(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nested on an edit that keeps it planned, explicitly or by omitting the plan fields.
+	wantStatus(t, tl.UpdateEntry(e.ctx, trip, plan.ID, owner, types.EntryInput{Title: "Sunrise", EntryDate: day, Planned: bp(true), Expense: cost()}), 422)
+	wantStatus(t, tl.UpdateEntry(e.ctx, trip, plan.ID, owner, types.EntryInput{Title: "Sunrise", EntryDate: day, Expense: cost()}), 422)
+	// Linked from the expense side.
+	in := *cost()
+	in.EntryID = &plan.ID
+	_, err = exp.Create(e.ctx, trip, owner, in)
+	wantStatus(t, err, 422)
+	if has, _ := e.q.EntryHasExpenses(e.ctx, &plan.ID); has {
+		t.Fatal("a refused request left an expense on the planned activity")
+	}
+
+	// Marking it done in the same edit that records the cost is fine.
+	if err := tl.UpdateEntry(e.ctx, trip, plan.ID, owner, types.EntryInput{Title: "Sunrise", EntryDate: day, Planned: bp(false), Expense: cost()}); err != nil {
+		t.Fatal(err)
+	}
+	// Now it has a cost, it can't go back to the plan; other edits still work.
+	wantStatus(t, tl.UpdateEntry(e.ctx, trip, plan.ID, owner, types.EntryInput{Title: "Sunrise", EntryDate: day, Planned: bp(true)}), 422)
+	if err := tl.UpdateEntry(e.ctx, trip, plan.ID, owner, types.EntryInput{Title: "Sunrise!", EntryDate: day, Planned: bp(false)}); err != nil {
+		t.Fatal(err)
+	}
+	// A done activity can be linked from the expense side.
+	if _, err := exp.Create(e.ctx, trip, owner, in); err != nil {
+		t.Fatal(err)
+	}
+}

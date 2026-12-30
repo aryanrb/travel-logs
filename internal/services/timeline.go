@@ -70,6 +70,9 @@ func (s *TimelineService) CreateEntry(ctx context.Context, tripID, userID uuid.U
 	if err := validateEstimate(in.EstimatedCost); err != nil {
 		return nil, err
 	}
+	if in.Planned != nil && *in.Planned && in.Expense != nil {
+		return nil, errPlannedEntryCost
+	}
 
 	var created models.TimelineEntry
 	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
@@ -144,6 +147,23 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 	}
 	if err := validateEstimate(in.EstimatedCost); err != nil {
 		return err
+	}
+	// Planned unless this edit says otherwise (Planned omitted keeps what it was).
+	planned := e.Planned
+	if in.Planned != nil {
+		planned = *in.Planned
+	}
+	if planned && in.Expense != nil {
+		return errPlannedEntryCost
+	}
+	if planned && !e.Planned {
+		has, err := s.q.EntryHasExpenses(ctx, &entryID)
+		if err != nil {
+			return apperror.FromDB(err)
+		}
+		if has {
+			return apperror.UnprocessableEntity("an activity with a shared cost has happened; it can't go back to the plan")
+		}
 	}
 	uid := userID
 	params := models.UpdateEntryParams{
@@ -284,6 +304,10 @@ func (s *TimelineService) DeletePhoto(ctx context.Context, tripID, photoID, user
 			Data: eventData{Title: photoTitle(p)}}, nil
 	})
 }
+
+// errPlannedEntryCost: a planned activity hasn't happened, so its cost is only an estimate and
+// can't be split as an expense. Mirrors validateJourneyPlan.
+var errPlannedEntryCost = apperror.UnprocessableEntity("a planned activity can't have a shared cost yet; mark it done first")
 
 // validateEstimate checks a planned activity's estimated cost: positive when given.
 func validateEstimate(v *int64) error {

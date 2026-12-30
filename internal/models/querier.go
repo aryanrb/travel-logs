@@ -76,6 +76,7 @@ type Querier interface {
 	DeleteTrip(ctx context.Context, id uuid.UUID) error
 	DidBlock(ctx context.Context, arg DidBlockParams) (bool, error)
 	EarliestWaitlisted(ctx context.Context, tripID uuid.UUID) (Rsvp, error)
+	EntryHasExpenses(ctx context.Context, entryID *uuid.UUID) (bool, error)
 	// ─── Follows ──────────────────────────────────────────────────────────────────
 	Follow(ctx context.Context, arg FollowParams) error
 	FollowedIDs(ctx context.Context, followerID uuid.UUID) ([]uuid.UUID, error)

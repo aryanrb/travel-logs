@@ -62,6 +62,7 @@ func Load(router *echo.Group) {
 	router.GET("/public/trips/:id", pub.Get)
 	router.GET("/public/trips/:id/similar", pub.Similar)
 	router.GET("/public/cards/:code", cards.Get)
+	router.GET("/public/cards/:code/cover", cards.Cover)
 	router.GET("/join/:token", rsvp.Join)              // auth optional
 	router.GET("/users/:id/profile", ppl.Profile)      // auth optional
 	router.GET("/public/trips/:id/comments", cmt.List) // auth optional

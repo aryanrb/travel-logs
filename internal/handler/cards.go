@@ -53,3 +53,14 @@ func (h *CardHandler) Get(c echo.Context) error {
 	}
 	return responder.JSONResponse(c, res, http.StatusOK)
 }
+
+// Cover: GET /v1/public/cards/:code/cover — the card's uploaded cover as an image (public).
+func (h *CardHandler) Cover(c echo.Context) error {
+	body, ct, err := h.svc.Cover(c.Request().Context(), c.Param("code"))
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	c.Response().Header().Set("Cache-Control", "public, max-age=300")
+	return c.Stream(http.StatusOK, ct, body)
+}

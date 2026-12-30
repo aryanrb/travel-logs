@@ -82,6 +82,7 @@ type Querier interface {
 	Follow(ctx context.Context, arg FollowParams) error
 	FollowedIDs(ctx context.Context, followerID uuid.UUID) ([]uuid.UUID, error)
 	GetAppeal(ctx context.Context, id uuid.UUID) (Appeal, error)
+	// A card stops working while its trip's owner is suspended or banned, like their public trips.
 	GetCardLinkByCode(ctx context.Context, code string) (TripCardLink, error)
 	GetCardLinkByTrip(ctx context.Context, tripID uuid.UUID) (TripCardLink, error)
 	GetChatMessage(ctx context.Context, id uuid.UUID) (TripMessage, error)

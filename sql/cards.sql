@@ -8,7 +8,11 @@ ON CONFLICT (trip_id) DO NOTHING
 RETURNING *;
 
 -- name: GetCardLinkByCode :one
-SELECT * FROM trip_card_links WHERE code = @code;
+-- A card stops working while its trip's owner is suspended or banned, like their public trips.
+SELECT l.* FROM trip_card_links l
+JOIN trips t ON t.id = l.trip_id
+JOIN users u ON u.id = t.owner_id
+WHERE l.code = @code AND u.account_status = 'active';
 
 -- name: DeleteCardLink :exec
 DELETE FROM trip_card_links WHERE trip_id = @trip_id;

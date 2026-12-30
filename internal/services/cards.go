@@ -5,6 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -104,9 +109,14 @@ func (s *CardService) Headline(ctx context.Context, code string) (*types.TripCar
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
+	cover, coverPath := trip.CoverImage, (*string)(nil)
+	if _, uploaded := cardCoverSource(trip.CoverImage); uploaded {
+		p := "/v1/public/cards/" + code + "/cover"
+		cover, coverPath = nil, &p
+	}
 	res := &types.TripCardResponse{
 		Trip: types.TripCardTrip{
-			Title: trip.Title, CoverImage: trip.CoverImage, TripType: trip.TripType, StartLocation: trip.StartLocation,
+			Title: trip.Title, CoverImage: cover, CoverPath: coverPath, TripType: trip.TripType, StartLocation: trip.StartLocation,
 			StartDate: types.DateFromPtr(trip.StartDate), EndDate: types.DateFromPtr(trip.EndDate), Currency: trip.Currency,
 		},
 		Destinations: dests,
@@ -120,4 +130,64 @@ func (s *CardService) Headline(ctx context.Context, code string) (*types.TripCar
 		res.CostPerPerson = costPerPerson(true, total, int32(travellers))
 	}
 	return res, nil
+}
+
+// cardCoverSource is the address to fetch an uploaded (ImageKit) cover from, as a JPEG up to 1200px wide.
+// ok is false for anything else: a cover linked from another site is shown as it is, never fetched here.
+func cardCoverSource(cover *string) (string, bool) {
+	if cover == nil {
+		return "", false
+	}
+	u, err := url.Parse(*cover)
+	if err != nil || u.Scheme != "https" || u.Host != "ik.imagekit.io" {
+		return "", false
+	}
+	q := u.Query()
+	q.Del("tr")
+	rest := q.Encode()
+	if rest != "" {
+		rest += "&"
+	}
+	// ImageKit's documented form is plain commas.
+	return fmt.Sprintf("https://ik.imagekit.io%s?%str=w-1200,f-jpg", u.EscapedPath(), rest), true
+}
+
+var coverClient = &http.Client{Timeout: 10 * time.Second}
+
+const maxCoverBytes = 8 << 20
+
+// Cover streams a card's uploaded cover, so the card never hands out its address. The caller closes body.
+func (s *CardService) Cover(ctx context.Context, code string) (body io.ReadCloser, contentType string, err error) {
+	link, err := s.q.GetCardLinkByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, "", apperror.NotFound("this card link doesn't work")
+		}
+		return nil, "", apperror.FromDB(err)
+	}
+	trip, err := s.q.GetTrip(ctx, link.TripID)
+	if err != nil {
+		return nil, "", apperror.FromDB(err)
+	}
+	src, ok := cardCoverSource(trip.CoverImage)
+	if !ok {
+		return nil, "", apperror.NotFound("this card has no uploaded cover")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	res, err := coverClient.Do(req)
+	if err != nil {
+		return nil, "", apperror.NotFound("the cover couldn't be loaded")
+	}
+	ct := strings.TrimSpace(strings.Split(res.Header.Get("Content-Type"), ";")[0])
+	if res.StatusCode != http.StatusOK || (ct != "image/jpeg" && ct != "image/png") {
+		res.Body.Close()
+		return nil, "", apperror.NotFound("the cover couldn't be loaded")
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.LimitReader(res.Body, maxCoverBytes), res.Body}, ct, nil
 }

@@ -1078,8 +1078,11 @@ type TripCardResponse struct {
 }
 
 type TripCardTrip struct {
-	Title         string  `json:"title"`
+	Title string `json:"title"`
+	// A cover linked from another site. An uploaded cover's address names its uploader, so it's
+	// served through CoverPath instead.
 	CoverImage    *string `json:"cover_image"`
+	CoverPath     *string `json:"cover_path,omitempty"`
 	TripType      *string `json:"trip_type"`
 	StartLocation *string `json:"start_location"`
 	StartDate     *Date   `json:"start_date"`

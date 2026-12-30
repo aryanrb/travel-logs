@@ -168,3 +168,70 @@ func TestCardTurnOff(t *testing.T) {
 		t.Fatal("turning the card on again should give a new code")
 	}
 }
+
+func TestCardHeadlineHidesUploadedCoverAddress(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewCardService()
+	owner, _, trip := cardTrip(e)
+	uploaded := "https://ik.imagekit.io/abc/trip-covers/" + owner.String() + "/cover__x.webp"
+	if _, err := e.pool.Exec(e.ctx, "UPDATE trips SET cover_image=$1 WHERE id=$2", uploaded, trip); err != nil {
+		t.Fatal(err)
+	}
+	link, err := svc.GetOrCreate(e.ctx, trip, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := svc.Headline(e.ctx, link.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(c)
+	if strings.Contains(string(raw), owner.String()) || strings.Contains(string(raw), "imagekit") {
+		t.Fatalf("an uploaded cover's address names its uploader: %s", raw)
+	}
+	if c.Trip.CoverPath == nil || *c.Trip.CoverPath != "/v1/public/cards/"+link.Code+"/cover" {
+		t.Fatalf("cover_path = %v", c.Trip.CoverPath)
+	}
+
+	// A cover linked from another site names nobody, so it's passed through.
+	if _, err := e.pool.Exec(e.ctx, "UPDATE trips SET cover_image='https://example.com/mardi.jpg' WHERE id=$1", trip); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = svc.Headline(e.ctx, link.Code)
+	if c.Trip.CoverImage == nil || *c.Trip.CoverImage != "https://example.com/mardi.jpg" || c.Trip.CoverPath != nil {
+		t.Fatalf("external cover = %v / %v", c.Trip.CoverImage, c.Trip.CoverPath)
+	}
+}
+
+func TestCardCoverSource(t *testing.T) {
+	got, ok := cardCoverSource(sp("https://ik.imagekit.io/abc/trip-covers/u1/a.webp?tr=w-200"))
+	if !ok || got != "https://ik.imagekit.io/abc/trip-covers/u1/a.webp?tr=w-1200,f-jpg" {
+		t.Fatalf("got %q %v", got, ok)
+	}
+	for _, bad := range []string{"https://example.com/a.jpg", "http://ik.imagekit.io/a.jpg", "https://ik.imagekit.io.evil.com/a.jpg", ""} {
+		if _, ok := cardCoverSource(sp(bad)); ok {
+			t.Errorf("%q must not be fetched", bad)
+		}
+	}
+	if _, ok := cardCoverSource(nil); ok {
+		t.Error("no cover, nothing to fetch")
+	}
+}
+
+func TestCardStopsWhenOwnerIsSuspended(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewCardService()
+	owner, _, trip := cardTrip(e)
+	link, err := svc.GetOrCreate(e.ctx, trip, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET account_status='suspended' WHERE id=$1", owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Headline(e.ctx, link.Code); err == nil {
+		t.Fatal("a suspended owner's trip card should stop working")
+	} else {
+		wantStatus(t, err, 404)
+	}
+}

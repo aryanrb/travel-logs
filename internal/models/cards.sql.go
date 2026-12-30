@@ -21,9 +21,13 @@ func (q *Queries) DeleteCardLink(ctx context.Context, tripID uuid.UUID) error {
 }
 
 const getCardLinkByCode = `-- name: GetCardLinkByCode :one
-SELECT trip_id, code, created_by, created_at FROM trip_card_links WHERE code = $1
+SELECT l.trip_id, l.code, l.created_by, l.created_at FROM trip_card_links l
+JOIN trips t ON t.id = l.trip_id
+JOIN users u ON u.id = t.owner_id
+WHERE l.code = $1 AND u.account_status = 'active'
 `
 
+// A card stops working while its trip's owner is suspended or banned, like their public trips.
 func (q *Queries) GetCardLinkByCode(ctx context.Context, code string) (TripCardLink, error) {
 	row := q.db.QueryRow(ctx, getCardLinkByCode, code)
 	var i TripCardLink

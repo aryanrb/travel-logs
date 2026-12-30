@@ -1,6 +1,8 @@
 package services
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -136,6 +138,9 @@ func TestPushSubscribeAndDeliver(t *testing.T) {
 		if !strings.HasPrefix(h.Get("Authorization"), "vapid ") || h.Get("Content-Encoding") != "aes128gcm" {
 			t.Errorf("%s: missing VAPID auth or encryption headers: %v", path, h)
 		}
+		if sub := vapidJWTSub(t, h.Get("Authorization")); sub != "mailto:test@test.local" {
+			t.Errorf("%s: VAPID sub = %q, want mailto:test@test.local", path, sub)
+		}
 	}
 	left, _ := e.q.ListPushSubscriptions(e.ctx, alice)
 	if len(left) != 1 || !strings.Contains(left[0].Endpoint, "/ok-") {
@@ -160,6 +165,41 @@ func TestPushSubscribeAndDeliver(t *testing.T) {
 	}
 	if b, _ := e.q.ListPushSubscriptions(e.ctx, bob); len(b) != 0 {
 		t.Errorf("bob's unsubscribe left %d", len(b))
+	}
+}
+
+// vapidJWTSub reads the "sub" claim from a "vapid t=<jwt>, k=<key>" Authorization header.
+func vapidJWTSub(t *testing.T, header string) string {
+	t.Helper()
+	tok := strings.TrimPrefix(strings.SplitN(header, ",", 2)[0], "vapid t=")
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		t.Fatalf("not a JWT: %q", header)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claims struct {
+		Sub string `json:"sub"`
+	}
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		t.Fatal(err)
+	}
+	return claims.Sub
+}
+
+func TestVAPIDSubscriber(t *testing.T) {
+	for in, want := range map[string]string{
+		"mailto:you@example.com": "you@example.com",
+		"MAILTO:you@example.com": "you@example.com",
+		"you@example.com":        "you@example.com",
+		"https://example.com":    "https://example.com",
+		" mailto:a@b.c ":         "a@b.c",
+	} {
+		if got := vapidSubscriber(in); got != want {
+			t.Errorf("vapidSubscriber(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

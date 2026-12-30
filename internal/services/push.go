@@ -115,7 +115,7 @@ func sendPush(ctx context.Context, q *models.Queries, id uuid.UUID) {
 	}
 	body, _ := json.Marshal(msg)
 	opts := &webpush.Options{
-		Subscriber:      config.Env.VAPIDSubject,
+		Subscriber:      vapidSubscriber(config.Env.VAPIDSubject),
 		VAPIDPublicKey:  config.Env.VAPIDPublicKey,
 		VAPIDPrivateKey: config.Env.VAPIDPrivateKey,
 		TTL:             int((24 * time.Hour).Seconds()),
@@ -141,6 +141,16 @@ func sendPush(ctx context.Context, q *models.Queries, id uuid.UUID) {
 			log.Warn("push service refused", zap.Int("status", res.StatusCode))
 		}
 	}
+}
+
+// vapidSubscriber strips a leading "mailto:" from VAPID_SUBJECT: webpush-go adds its own to
+// anything not starting with "https:", so "mailto:you@example.com" would become "mailto:mailto:…".
+func vapidSubscriber(subject string) string {
+	subject = strings.TrimSpace(subject)
+	if len(subject) >= len("mailto:") && strings.EqualFold(subject[:len("mailto:")], "mailto:") {
+		return subject[len("mailto:"):]
+	}
+	return subject
 }
 
 var rsvpWords = map[string]string{

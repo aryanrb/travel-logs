@@ -90,3 +90,72 @@ func TestSetBudgetPerPerson(t *testing.T) {
 		t.Fatalf("whole group: per=%v people=%d eff=%v", r.BudgetPerPerson, r.BudgetPeople, *r.EffectiveBudgetAmount)
 	}
 }
+
+func TestBudgetAlertsPerPerson(t *testing.T) {
+	e := newPubEnv(t)
+	exp := NewExpenseService()
+	owner, a, b := e.user("owner"), e.user("a"), e.user("b")
+	trip := e.trip(owner, "Mardi", nil, nil)
+	e.participant(trip, a, "collaborator", "accepted")
+	e.exec("UPDATE trips SET budget_amount = 100000, budget_per_person = true WHERE id = $1", trip) // × 2 = 200000
+
+	spend := func(amount int64) {
+		t.Helper()
+		cat := "food"
+		if _, err := exp.Create(e.ctx, trip, owner, types.ExpenseInput{
+			Title: "x", Amount: amount, Category: &cat, Date: types.Date(d(2026, 3, 1)),
+			PaidBy: types.PartyRef{UserID: uptr(owner)}, SplitMethod: "equal",
+			SharedAmong: []types.ShareInput{{UserID: uptr(owner)}, {UserID: uptr(a)}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spend(170000)
+	if got := e.notifAmounts(a, "budget_near"); len(got) != 0 {
+		t.Fatalf("170000 of 200000 alerted: %v", got)
+	}
+	spend(10000) // 180000 of 200000
+	if got := e.notifAmounts(a, "budget_near"); len(got) != 1 || got[0] != 200000 {
+		t.Fatalf("near alerts = %v, want one for 200000", got)
+	}
+	e.participant(trip, b, "collaborator", "accepted") // now 300000
+	spend(10000)                                       // 190000 of 300000: nothing new
+	if got := e.notifAmounts(a, "budget_near"); len(got) != 1 {
+		t.Fatalf("after someone joined, near alerts = %v", got)
+	}
+	spend(90000) // 280000 of 300000
+	if got := e.notifAmounts(a, "budget_near"); len(got) != 2 || got[0] != 300000 {
+		t.Fatalf("near alerts = %v, want a new one for 300000", got)
+	}
+}
+
+func TestPlannedCostPerPersonPerPerson(t *testing.T) {
+	e := newPubEnv(t)
+	owner := e.user("owner")
+	id := e.trip(owner, "Mardi", nil, nil)
+	amt := int64(1500000)
+	if got := plannedCostPerPerson(e.ctx, e.q, models.Trip{ID: id, BudgetAmount: &amt, BudgetPerPerson: true}, 4); got == nil || *got != 1500000 {
+		t.Errorf("per person: got %v, want 1500000", got)
+	}
+	group := int64(6000000)
+	if got := plannedCostPerPerson(e.ctx, e.q, models.Trip{ID: id, BudgetAmount: &group}, 4); got == nil || *got != 1500000 {
+		t.Errorf("whole group: got %v, want 1500000", got)
+	}
+}
+
+func TestPublicPlannedPerPerson(t *testing.T) {
+	e := newPubEnv(t)
+	owner, a := e.user("owner"), e.user("a")
+	trip := e.trip(owner, "Mardi", nil, nil)
+	e.participant(trip, a, "collaborator", "accepted")
+	e.exec("UPDATE trips SET budget_amount = 100000, budget_per_person = true WHERE id = $1", trip)
+	e.publish(trip, true)
+	e.expense(trip, owner, 5000, "food", false)
+	got, err := NewPublicService().GetTrip(e.ctx, trip, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Budget == nil || got.Budget.Planned == nil || *got.Budget.Planned != 200000 {
+		t.Fatalf("public planned = %+v, want 200000", got.Budget)
+	}
+}

@@ -595,7 +595,8 @@ func (s *PublicService) GetTrip(ctx context.Context, tripID uuid.UUID, viewerID 
 			return nil, apperror.FromDB(err)
 		}
 	}
-	budget := buildPublicBudget(trip.ShowCostsPublic, trip.Currency, total, travellers, cats, trip.BudgetAmount)
+	planned, _, _ := effectiveBudget(trip, nil, tripMembers(ctx, s.q, tripID))
+	budget := buildPublicBudget(trip.ShowCostsPublic, trip.Currency, total, travellers, cats, planned)
 
 	likes, _ := s.q.CountLikes(ctx, tripID)
 	saves, _ := s.q.CountSaves(ctx, tripID)

@@ -1,6 +1,10 @@
 package services
 
 import (
+	"context"
+
+	"github.com/google/uuid"
+
 	"travel-service/internal/models"
 	"travel-service/internal/types"
 )
@@ -45,4 +49,13 @@ func withEffectiveBudget(r types.TripResponse) *types.TripResponse {
 		r.CategoryBudgets[i].EffectiveAmount = byCat[r.CategoryBudgets[i].Category]
 	}
 	return &r
+}
+
+// tripMembers is the trip's headcount members (see HeadcountsForTrips); 0 when it can't be read.
+func tripMembers(ctx context.Context, q *models.Queries, tripID uuid.UUID) int {
+	rows, err := q.HeadcountsForTrips(ctx, []uuid.UUID{tripID})
+	if err != nil || len(rows) == 0 {
+		return 0
+	}
+	return int(rows[0].Members)
 }

@@ -44,18 +44,20 @@ func checkBudgets(ctx context.Context, q *models.Queries, tripID, actor uuid.UUI
 		budget int64
 	}
 	var checks []check
-	if trip.BudgetAmount != nil {
+	cats, err := q.ListCategoryBudgets(ctx, tripID)
+	if err != nil {
+		log.Warn("category budgets", zap.Error(err))
+		return
+	}
+	// Per-person budgets count who's on the trip now, so a budget grows (and re-arms) as people join.
+	budgetTotal, budgetByCat, _ := effectiveBudget(trip, cats, tripMembers(ctx, q, tripID))
+	if budgetTotal != nil {
 		total, err := q.TotalExpenses(ctx, tripID)
 		if err != nil {
 			log.Warn("total", zap.Error(err))
 			return
 		}
-		checks = append(checks, check{"", total, *trip.BudgetAmount})
-	}
-	cats, err := q.ListCategoryBudgets(ctx, tripID)
-	if err != nil {
-		log.Warn("category budgets", zap.Error(err))
-		return
+		checks = append(checks, check{"", total, *budgetTotal})
 	}
 	if len(cats) > 0 {
 		rows, err := q.CategoryBreakdown(ctx, tripID)
@@ -68,7 +70,7 @@ func checkBudgets(ctx context.Context, q *models.Queries, tripID, actor uuid.UUI
 			spent[r.Category] = r.Total
 		}
 		for _, c := range cats {
-			checks = append(checks, check{c.Category, spent[c.Category], c.Amount})
+			checks = append(checks, check{c.Category, spent[c.Category], budgetByCat[c.Category]})
 		}
 	}
 

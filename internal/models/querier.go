@@ -51,6 +51,7 @@ type Querier interface {
 	CountTripPhotos(ctx context.Context, tripID uuid.UUID) (int64, error)
 	CountUnreadNotifications(ctx context.Context, userID uuid.UUID) (int32, error)
 	DecideAppeal(ctx context.Context, arg DecideAppealParams) (int64, error)
+	DeleteCardLink(ctx context.Context, tripID uuid.UUID) error
 	DeleteCategoryBudgets(ctx context.Context, tripID uuid.UUID) error
 	DeleteComment(ctx context.Context, id uuid.UUID) error
 	DeleteDestination(ctx context.Context, arg DeleteDestinationParams) error
@@ -81,6 +82,8 @@ type Querier interface {
 	Follow(ctx context.Context, arg FollowParams) error
 	FollowedIDs(ctx context.Context, followerID uuid.UUID) ([]uuid.UUID, error)
 	GetAppeal(ctx context.Context, id uuid.UUID) (Appeal, error)
+	GetCardLinkByCode(ctx context.Context, code string) (TripCardLink, error)
+	GetCardLinkByTrip(ctx context.Context, tripID uuid.UUID) (TripCardLink, error)
 	GetChatMessage(ctx context.Context, id uuid.UUID) (TripMessage, error)
 	GetChatMessageByClientID(ctx context.Context, arg GetChatMessageByClientIDParams) (TripMessage, error)
 	GetComment(ctx context.Context, id uuid.UUID) (Comment, error)
@@ -121,6 +124,7 @@ type Querier interface {
 	// Going/Maybe counts (owner included as for spots) and spot limit.
 	HeadcountsForTrips(ctx context.Context, ids []uuid.UUID) ([]HeadcountsForTripsRow, error)
 	InsertAppeal(ctx context.Context, arg InsertAppealParams) (Appeal, error)
+	InsertCardLink(ctx context.Context, arg InsertCardLinkParams) (TripCardLink, error)
 	InsertCategoryBudget(ctx context.Context, arg InsertCategoryBudgetParams) error
 	// No row comes back when this client_id was already sent (see GetChatMessageByClientID).
 	InsertChatMessage(ctx context.Context, arg InsertChatMessageParams) (TripMessage, error)

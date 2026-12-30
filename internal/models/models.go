@@ -287,6 +287,13 @@ type Trip struct {
 	BudgetPerPerson  bool       `db:"budget_per_person" json:"budget_per_person"`
 }
 
+type TripCardLink struct {
+	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
+	Code      string     `db:"code" json:"code"`
+	CreatedBy *uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+}
+
 type TripCategoryBudget struct {
 	TripID   uuid.UUID `db:"trip_id" json:"trip_id"`
 	Category string    `db:"category" json:"category"`

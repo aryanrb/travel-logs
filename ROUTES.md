@@ -120,6 +120,7 @@ it and reply **Going / Maybe / Can't go**.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
+| GET | `/v1/trips/:id/card-link` | viewer+ | The trip's card code `{code}`, or **404** when it has none. |
 | POST | `/v1/trips/:id/card-link` | viewer+ | The trip's picture-card code `{code}` (22 characters), made the first time and reused after. The web app shares it as `/c/<code>`. **422** until the trip has ended (its end date is before today in `REMINDER_TZ`). |
 | DELETE | `/v1/trips/:id/card-link` | owner | Turns the card link off (the code stops working; a new one is made next time). Nothing to do when there is none. |
 | GET | `/v1/trips/:id/invite-link` | owner, collaborator | `{token, active, join_mode, spots, reply_by, role, message}`. **404** when the trip has no link yet. |
@@ -502,7 +503,7 @@ appear here too (e.g. a guide owed a reimbursement).
 |---|---|---|---|
 | GET | `/v1/public/trips` | public (optional auth) | Discover public trips. See the Explore section below. Returns `{trips: [...], next_cursor}`. |
 | GET | `/v1/public/trips/:id` | public | Public trip detail (404 if not public). `{trip, destinations, people: [{name, role}], entries, transportation, photos, budget}`. People = owner + accepted collaborators. Never exposes emails, user ids, `expense_id`, receipts, payers, shares, settlements or balances. `transportation.cost_amount` only when `show_costs_public`. `budget` is null unless `show_costs_public`, else `{currency, total, travellers, by_category, planned}` (totals exclude hidden expenses; `planned` = the trip's `budget_amount`). |
-| GET | `/v1/public/cards/:code` | public | A trip card by its code: `{trip: {title, cover_image, trip_type, start_location, start_date, end_date, currency}, destinations: [{name, sort_order}], travellers, cost_per_person?}`. No ids or names: an uploaded cover (its address names the uploader) comes as `cover_path` instead of `cover_image`. `cost_per_person` only when the trip is public and shows costs. **404** for an unknown or turned-off code, or while the owner is suspended or banned. |
+| GET | `/v1/public/cards/:code` | public | A trip card by its code: `{trip: {title, cover_image, trip_type, start_location, start_date, end_date, currency}, destinations: [{name, sort_order}], travellers, cost_per_person?}`. No ids or names: an uploaded cover (its address names the uploader) comes as `cover_path` instead of `cover_image`. `cost_per_person` only when the trip is public and shows costs. For a public trip `travellers` counts like the public page (owner + collaborators); otherwise everyone on the trip. **404** for an unknown or turned-off code, or while the owner is suspended or banned. |
 | GET | `/v1/public/cards/:code/cover` | public | The card's uploaded cover as a JPEG/PNG (up to 1200px wide), streamed so its address stays private. **404** when the card has no uploaded cover. |
 | POST | `/v1/public/trips/:id/copy` | user | Copy a public trip into a new private trip you own. Body `{title, start_date}`. Shifts all dates; copies description/type/currency/start location/cover/destinations/entries/journeys. Does **not** copy photos, expenses, settlements, participants, external payers, `expense_id` or `cost_amount`. One tx. Returns the new trip. |
 | PUT | `/v1/public/trips/:id/save` | user | Bookmark a public trip (idempotent; 404 if not public). |

@@ -115,8 +115,9 @@ func TestCardHeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.CostPerPerson == nil || *c.CostPerPerson != 15000 {
-		t.Fatalf("public trip showing costs: cost per person = %v, want 15000", c.CostPerPerson)
+	// A public trip's card counts people like its public page does: the owner and collaborators, not viewers.
+	if c.Travellers != 1 || c.CostPerPerson == nil || *c.CostPerPerson != 30000 {
+		t.Fatalf("public trip showing costs: travellers %d, cost per person %v; want 1 and 30000 like the public page", c.Travellers, c.CostPerPerson)
 	}
 }
 
@@ -233,5 +234,27 @@ func TestCardStopsWhenOwnerIsSuspended(t *testing.T) {
 		t.Fatal("a suspended owner's trip card should stop working")
 	} else {
 		wantStatus(t, err, 404)
+	}
+}
+
+func TestCardLinkLookup(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewCardService()
+	owner, member, trip := cardTrip(e)
+	if _, err := svc.Get(e.ctx, trip, owner); err == nil {
+		t.Fatal("no card link yet: expected not found")
+	} else {
+		wantStatus(t, err, 404)
+	}
+	made, err := svc.GetOrCreate(e.ctx, trip, member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Get(e.ctx, trip, owner)
+	if err != nil || got.Code != made.Code {
+		t.Fatalf("the owner should see the code a member made: %v %v", got, err)
+	}
+	if _, err := svc.Get(e.ctx, trip, e.user("stranger")); err == nil {
+		t.Fatal("someone not on the trip can't look up its card")
 	}
 }

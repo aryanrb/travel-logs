@@ -76,6 +76,21 @@ func (s *CardService) GetOrCreate(ctx context.Context, tripID, userID uuid.UUID)
 	return &types.CardLinkResponse{Code: link.Code}, nil
 }
 
+// Get returns the trip's card code when there is one (anyone on the trip), so the owner can always turn it off.
+func (s *CardService) Get(ctx context.Context, tripID, userID uuid.UUID) (*types.CardLinkResponse, error) {
+	if _, _, err := requireViewer(ctx, s.q, tripID, userID); err != nil {
+		return nil, err
+	}
+	link, err := s.q.GetCardLinkByTrip(ctx, tripID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.NotFound("this trip has no card link")
+		}
+		return nil, apperror.FromDB(err)
+	}
+	return &types.CardLinkResponse{Code: link.Code}, nil
+}
+
 // TurnOff deletes the trip's card code, so its link stops working. Owner only; nothing to do when there's none.
 func (s *CardService) TurnOff(ctx context.Context, tripID, userID uuid.UUID) error {
 	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
@@ -108,6 +123,14 @@ func (s *CardService) Headline(ctx context.Context, code string) (*types.TripCar
 	travellers, err := tripMembers(ctx, s.q, trip.ID)
 	if err != nil {
 		return nil, apperror.FromDB(err)
+	}
+	if trip.IsPublic {
+		// Match the public page, which counts the owner and collaborators (not viewers).
+		collabs, err := s.q.ListPublicPeople(ctx, trip.ID)
+		if err != nil {
+			return nil, apperror.FromDB(err)
+		}
+		travellers = len(collabs) + 1
 	}
 	cover, coverPath := trip.CoverImage, (*string)(nil)
 	if _, uploaded := cardCoverSource(trip.CoverImage); uploaded {

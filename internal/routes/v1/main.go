@@ -161,6 +161,7 @@ func Load(router *echo.Group) {
 	t.DELETE("/:id/todos/:todoId", todos.Delete)
 
 	// RSVP invite links (organiser = trip owner)
+	t.GET("/:id/card-link", cards.Show)
 	t.POST("/:id/card-link", cards.Create)
 	t.DELETE("/:id/card-link", cards.TurnOff)
 	t.GET("/:id/invite-link", rsvp.GetLink)

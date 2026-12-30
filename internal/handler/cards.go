@@ -20,6 +20,19 @@ func NewCardHandler() *CardHandler {
 	return &CardHandler{svc: service.NewCardService(), log: zap.L().Named("CardHandler")}
 }
 
+// Show: GET /v1/trips/:id/card-link — the trip's card code, or 404 when it has none (viewer+).
+func (h *CardHandler) Show(c echo.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	res, err := h.svc.Get(c.Request().Context(), id, auth.UserID(c))
+	if err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, res, http.StatusOK)
+}
+
 // Create: POST /v1/trips/:id/card-link — the trip's card code, made the first time (viewer+, trip ended).
 func (h *CardHandler) Create(c echo.Context) error {
 	id, err := pathID(c, "id")

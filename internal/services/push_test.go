@@ -54,6 +54,13 @@ func TestPushMessage(t *testing.T) {
 		}
 	}
 
+	// A guest joined from their link: the owner is told who, and where to undo it.
+	g := base
+	g.Type, g.Detail = "guest_joined", strp("Ramesh Thapa")
+	if got, ok := pushMessage(g); !ok || got.Body != "Asha joined Annapurna as Ramesh Thapa. You can undo it on the People page." || got.URL != "/trips/"+trip.String()+"/people" {
+		t.Errorf("guest_joined: %+v ok=%v", got, ok)
+	}
+
 	// No actor, no trip: neutral words and the app name as title.
 	n := models.GetNotificationForPushRow{ID: id, Type: "waitlist_promoted"}
 	if got, _ := pushMessage(n); got.Title != "Travelog" || got.Body != "A spot opened up: you're going to your trip." || got.URL != "/trips" {

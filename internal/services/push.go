@@ -272,6 +272,12 @@ func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
 		body, url = fmt.Sprintf("%s invited you to %s.", who, trip), "/trips#invitations"
 	case "invite_accepted":
 		body, url = fmt.Sprintf("%s joined %s.", who, trip), tripPath("/people")
+	case "guest_joined":
+		guest := "a guest"
+		if n.Detail != nil && *n.Detail != "" {
+			guest = *n.Detail
+		}
+		body, url = fmt.Sprintf("%s joined %s as %s. You can undo it on the People page.", who, trip, guest), tripPath("/people")
 	case "invite_declined":
 		body, url = fmt.Sprintf("%s declined your invitation to %s.", who, trip), tripPath("/people")
 	case "pool_started":

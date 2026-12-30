@@ -61,8 +61,9 @@ func (s *TodoService) List(ctx context.Context, tripID, userID uuid.UUID) ([]typ
 	return out, nil
 }
 
-// validate trims the title and checks the assignee is on the trip.
-func (s *TodoService) validate(ctx context.Context, tripID uuid.UUID, in *types.TodoInput) error {
+// validate trims the title and checks the assignee is on the trip. keep is an assignee already
+// on the item: someone who has since left stays valid, so the item can still be edited.
+func (s *TodoService) validate(ctx context.Context, tripID uuid.UUID, in *types.TodoInput, keep *uuid.UUID) error {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Title == "" {
 		return apperror.UnprocessableEntity("title is required")
@@ -70,7 +71,7 @@ func (s *TodoService) validate(ctx context.Context, tripID uuid.UUID, in *types.
 	if utf8.RuneCountInString(in.Title) > todoMaxLen {
 		return apperror.UnprocessableEntity("title must be at most 200 characters")
 	}
-	if in.AssigneeID != nil {
+	if in.AssigneeID != nil && (keep == nil || *keep != *in.AssigneeID) {
 		ok, err := s.q.IsTripMember(ctx, models.IsTripMemberParams{TripID: tripID, UserID: *in.AssigneeID})
 		if err != nil {
 			return apperror.FromDB(err)
@@ -94,7 +95,7 @@ func (s *TodoService) Create(ctx context.Context, tripID, userID uuid.UUID, in t
 	if _, _, err := requireContributor(ctx, s.q, tripID, userID); err != nil {
 		return nil, err
 	}
-	if err := s.validate(ctx, tripID, &in); err != nil {
+	if err := s.validate(ctx, tripID, &in, nil); err != nil {
 		return nil, err
 	}
 	uid := userID
@@ -144,7 +145,7 @@ func (s *TodoService) Update(ctx context.Context, tripID, id, userID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.validate(ctx, tripID, &in); err != nil {
+	if err := s.validate(ctx, tripID, &in, cur.AssigneeID); err != nil {
 		return nil, err
 	}
 	if err := s.q.UpdateTodo(ctx, models.UpdateTodoParams{ID: id, Title: in.Title, AssigneeID: in.AssigneeID, DueDate: dueTime(in.DueDate)}); err != nil {

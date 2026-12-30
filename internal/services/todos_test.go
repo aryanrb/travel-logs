@@ -182,3 +182,30 @@ func TestPushMessageTodoDue(t *testing.T) {
 		t.Errorf("todo_due: %+v", got)
 	}
 }
+
+// A to-do given to someone who has since left the trip can still be edited, as long as it
+// stays with them; handing it to another outsider is still refused.
+func TestTodoEditAfterAssigneeLeft(t *testing.T) {
+	e := newPubEnv(t)
+	svc := NewTodoService()
+	owner, gone, stranger := e.user("owner"), e.user("gone"), e.user("stranger")
+	trip := e.trip(owner, "Mardi", nil, nil)
+	e.participant(trip, gone, "collaborator", "accepted")
+
+	todo, err := svc.Create(e.ctx, trip, owner, types.TodoInput{Title: "Permits", AssigneeID: uptr(gone)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`DELETE FROM trip_participants WHERE trip_id = $1 AND user_id = $2`, trip, gone)
+
+	got, err := svc.Update(e.ctx, trip, todo.ID, owner, types.TodoInput{Title: "Permits (both)", AssigneeID: uptr(gone)})
+	if err != nil {
+		t.Fatalf("edit with unchanged former-member assignee: %v", err)
+	}
+	if got.Title != "Permits (both)" {
+		t.Fatalf("title = %q", got.Title)
+	}
+	if _, err := svc.Update(e.ctx, trip, todo.ID, owner, types.TodoInput{Title: "Permits", AssigneeID: uptr(stranger)}); statusOf(err) != http.StatusUnprocessableEntity {
+		t.Fatalf("reassign to stranger: %v", err)
+	}
+}

@@ -54,6 +54,7 @@ func Load(router *echo.Group) {
 	alerts := handlers.NewAlertSettingsHandler()
 	pay := handlers.NewPaymentHandler()
 	cards := handlers.NewCardHandler()
+	guests := handlers.NewGuestHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	// Google is the only way in: email/password sign-up and login are switched off.
@@ -63,6 +64,8 @@ func Load(router *echo.Group) {
 	router.GET("/public/trips/:id/similar", pub.Similar)
 	router.GET("/public/cards/:code", cards.Get)
 	router.GET("/public/cards/:code/cover", cards.Cover)
+	router.GET("/public/guests/:code", guests.Page)
+	router.GET("/public/guests/:code/cover", guests.Cover)
 	router.GET("/join/:token", rsvp.Join)              // auth optional
 	router.GET("/users/:id/profile", ppl.Profile)      // auth optional
 	router.GET("/public/trips/:id/comments", cmt.List) // auth optional
@@ -161,6 +164,8 @@ func Load(router *echo.Group) {
 	t.DELETE("/:id/todos/:todoId", todos.Delete)
 
 	// RSVP invite links (organiser = trip owner)
+	t.GET("/:id/guests/:guestId/link", guests.Link)
+	t.POST("/:id/guests/:guestId/link/reset", guests.ResetLink)
 	t.GET("/:id/card-link", cards.Show)
 	t.POST("/:id/card-link", cards.Create)
 	t.DELETE("/:id/card-link", cards.TurnOff)

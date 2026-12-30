@@ -1064,6 +1064,60 @@ type PublicNameSetting struct {
 }
 
 // CardLinkResponse is a trip's card code: the shareable link is /c/<code> on the web app.
+// GuestLinkResponse is a guest's private link code (/g/<code>).
+type GuestLinkResponse struct {
+	Code string `json:"code"`
+}
+
+// GuestPageResponse is what a guest sees from their private link: their own money and the plan. No ids,
+// emails, surnames or other people's balances.
+type GuestPageResponse struct {
+	Guest        GuestPageGuest        `json:"guest"`
+	Trip         TripCardTrip          `json:"trip"`
+	Destinations []TripCardDestination `json:"destinations"`
+	Net          int64                 `json:"net"` // + owed to the guest, - the guest owes
+	Pay          []GuestPay            `json:"pay"`
+	Receive      []GuestReceive        `json:"receive"`
+	Expenses     []GuestExpense        `json:"expenses"`
+	Plan         []GuestPlanEntry      `json:"plan"`
+	Going        []GuestPerson         `json:"going"`
+}
+
+type GuestPageGuest struct {
+	Name string `json:"name"`
+}
+
+type GuestPay struct {
+	ToName      string  `json:"to_name"`
+	Amount      int64   `json:"amount"`
+	PaymentQR   *string `json:"payment_qr,omitempty"`
+	PaymentNote *string `json:"payment_note,omitempty"`
+}
+
+type GuestReceive struct {
+	FromName string `json:"from_name"`
+	Amount   int64  `json:"amount"`
+}
+
+type GuestExpense struct {
+	Title   string `json:"title"`
+	Date    Date   `json:"date"`
+	Amount  int64  `json:"amount"`
+	MyShare int64  `json:"my_share"`
+}
+
+type GuestPlanEntry struct {
+	Date     Date    `json:"date"`
+	Time     *string `json:"time,omitempty"`
+	Title    string  `json:"title"`
+	Location *string `json:"location,omitempty"`
+	Planned  bool    `json:"planned"`
+}
+
+type GuestPerson struct {
+	Name string `json:"name"`
+}
+
 type CardLinkResponse struct {
 	Code string `json:"code"`
 }

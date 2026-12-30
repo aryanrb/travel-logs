@@ -94,6 +94,9 @@ type Querier interface {
 	// ─── Friendships ──────────────────────────────────────────────────────────────
 	// The row between two users in either direction, if any.
 	GetFriendshipPair(ctx context.Context, arg GetFriendshipPairParams) (Friendship, error)
+	// A guest link works only while the trip's owner is active, like public trips and card links.
+	GetGuestByCode(ctx context.Context, guestCode *string) (ExternalPayer, error)
+	GetGuestInTrip(ctx context.Context, arg GetGuestInTripParams) (ExternalPayer, error)
 	GetHideOnPublic(ctx context.Context, arg GetHideOnPublicParams) (bool, error)
 	GetInviteLinkByToken(ctx context.Context, token string) (InviteLink, error)
 	GetInviteLinkByTrip(ctx context.Context, tripID uuid.UUID) (InviteLink, error)
@@ -266,6 +269,7 @@ type Querier interface {
 	// wildcards in what was typed already escaped), or exactly @email. Never returns
 	// the email itself. Leaves out the searcher and anyone blocked either way.
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
+	SetGuestCode(ctx context.Context, arg SetGuestCodeParams) (ExternalPayer, error)
 	SetHideOnPublic(ctx context.Context, arg SetHideOnPublicParams) (int64, error)
 	SetOwnerGoing(ctx context.Context, arg SetOwnerGoingParams) error
 	SetParticipantStatus(ctx context.Context, arg SetParticipantStatusParams) error

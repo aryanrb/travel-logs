@@ -85,6 +85,7 @@ type ExternalPayer struct {
 	Name      string    `db:"name" json:"name"`
 	Contact   *string   `db:"contact" json:"contact"`
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
+	GuestCode *string   `db:"guest_code" json:"guest_code"`
 }
 
 type Follow struct {
@@ -98,6 +99,16 @@ type Friendship struct {
 	AddresseeID uuid.UUID `db:"addressee_id" json:"addressee_id"`
 	Status      string    `db:"status" json:"status"`
 	CreatedAt   time.Time `db:"created_at" json:"created_at"`
+}
+
+type GuestJoin struct {
+	ID        uuid.UUID  `db:"id" json:"id"`
+	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID    uuid.UUID  `db:"user_id" json:"user_id"`
+	Name      string     `db:"name" json:"name"`
+	Contact   *string    `db:"contact" json:"contact"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+	UndoneAt  *time.Time `db:"undone_at" json:"undone_at"`
 }
 
 type InviteLink struct {

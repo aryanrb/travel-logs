@@ -192,9 +192,16 @@ func (s *CardService) Cover(ctx context.Context, code string) (body io.ReadClose
 	if err != nil {
 		return nil, "", apperror.FromDB(err)
 	}
-	src, ok := cardCoverSource(trip.CoverImage)
+	return fetchCover(ctx, trip.CoverImage)
+
+}
+
+// fetchCover streams a trip's uploaded cover (ImageKit only, JPEG or PNG, size-capped) so a public page
+// can show it without revealing its address, which contains the uploader's id.
+func fetchCover(ctx context.Context, cover *string) (io.ReadCloser, string, error) {
+	src, ok := cardCoverSource(cover)
 	if !ok {
-		return nil, "", apperror.NotFound("this card has no uploaded cover")
+		return nil, "", apperror.NotFound("there's no uploaded cover")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {

@@ -12,7 +12,7 @@ import (
 )
 
 const getExternalPayer = `-- name: GetExternalPayer :one
-SELECT id, trip_id, name, contact, created_at FROM external_payers WHERE id = $1
+SELECT id, trip_id, name, contact, created_at, guest_code FROM external_payers WHERE id = $1
 `
 
 func (q *Queries) GetExternalPayer(ctx context.Context, id uuid.UUID) (ExternalPayer, error) {
@@ -24,12 +24,13 @@ func (q *Queries) GetExternalPayer(ctx context.Context, id uuid.UUID) (ExternalP
 		&i.Name,
 		&i.Contact,
 		&i.CreatedAt,
+		&i.GuestCode,
 	)
 	return i, err
 }
 
 const listExternalPayers = `-- name: ListExternalPayers :many
-SELECT id, trip_id, name, contact, created_at FROM external_payers WHERE trip_id = $1 ORDER BY name
+SELECT id, trip_id, name, contact, created_at, guest_code FROM external_payers WHERE trip_id = $1 ORDER BY name
 `
 
 func (q *Queries) ListExternalPayers(ctx context.Context, tripID uuid.UUID) ([]ExternalPayer, error) {
@@ -47,6 +48,7 @@ func (q *Queries) ListExternalPayers(ctx context.Context, tripID uuid.UUID) ([]E
 			&i.Name,
 			&i.Contact,
 			&i.CreatedAt,
+			&i.GuestCode,
 		); err != nil {
 			return nil, err
 		}
@@ -63,7 +65,7 @@ INSERT INTO external_payers (trip_id, name, contact)
 VALUES ($1, $2, $3)
 ON CONFLICT (trip_id, name)
 DO UPDATE SET contact = COALESCE(EXCLUDED.contact, external_payers.contact)
-RETURNING id, trip_id, name, contact, created_at
+RETURNING id, trip_id, name, contact, created_at, guest_code
 `
 
 type UpsertExternalPayerParams struct {
@@ -82,6 +84,7 @@ func (q *Queries) UpsertExternalPayer(ctx context.Context, arg UpsertExternalPay
 		&i.Name,
 		&i.Contact,
 		&i.CreatedAt,
+		&i.GuestCode,
 	)
 	return i, err
 }

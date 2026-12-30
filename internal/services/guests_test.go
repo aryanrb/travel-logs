@@ -1,0 +1,213 @@
+package services
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"travel-service/internal/models"
+	"travel-service/internal/types"
+)
+
+// guestTrip: owner Asha pays a 900 jeep (Asha, Bishal, Ramesh: 300 each), guest Ramesh pays a 600 teahouse
+// (Asha, Ramesh), member Bishal pays a 300 permit (Ramesh alone). Asha +300, Bishal 0, Ramesh −300.
+type guestFixture struct {
+	owner, member, trip, guest uuid.UUID
+}
+
+func guestTrip(e *pubEnv) guestFixture {
+	e.t.Helper()
+	f := guestFixture{owner: e.user("Asha Gurung"), member: e.user("Bishal Rai")}
+	f.trip = e.trip(f.owner, "Mardi Himal", tp(nepalDay(-6)), tp(nepalDay(-2)))
+	e.participant(f.trip, f.member, "collaborator", "accepted")
+	g, err := e.q.UpsertExternalPayer(e.ctx, models.UpsertExternalPayerParams{TripID: f.trip, Name: "Ramesh Thapa", Contact: sp("+977 9800000000")})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	f.guest = g.ID
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET payment_note='eSewa 9811111111' WHERE id=$1", f.member); err != nil {
+		e.t.Fatal(err)
+	}
+	ex := NewExpenseService()
+	add := func(by uuid.UUID, payer types.PartyRef, title string, amount int64, among ...types.ShareInput) {
+		e.t.Helper()
+		if _, err := ex.Create(e.ctx, f.trip, by, types.ExpenseInput{
+			Title: title, Amount: amount, Date: types.Date(nepalDay(-4)), PaidBy: payer, SplitMethod: "equal", SharedAmong: among,
+		}); err != nil {
+			e.t.Fatalf("add %s: %v", title, err)
+		}
+	}
+	u := func(id uuid.UUID) types.ShareInput { return types.ShareInput{UserID: &id} }
+	x := types.ShareInput{ExternalID: &f.guest}
+	add(f.owner, types.PartyRef{UserID: &f.owner}, "Jeep", 900, u(f.owner), u(f.member), x)
+	add(f.owner, types.PartyRef{ExternalID: &f.guest}, "Teahouse", 600, u(f.owner), x)
+	add(f.member, types.PartyRef{UserID: &f.member}, "Permit", 300, x)
+	if _, err := e.q.InsertEntry(e.ctx, models.InsertEntryParams{TripID: f.trip, Title: "Drive to Kande", EntryDate: nepalDay(-6), CreatedBy: f.owner}); err != nil {
+		e.t.Fatal(err)
+	}
+	return f
+}
+
+func TestGuestLinkIsReusedAndNeedsContributor(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	viewer := e.user("Viewer")
+	e.participant(f.trip, viewer, "viewer", "accepted")
+	svc := NewGuestService()
+	_, err := svc.Link(e.ctx, f.trip, f.guest, viewer)
+	wantStatus(t, err, 403)
+	a, err := svc.Link(e.ctx, f.trip, f.guest, f.member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	if err != nil || b.Code != a.Code || len(a.Code) != 22 {
+		t.Fatalf("want one 22-char code reused; got %q then %q (%v)", a.Code, b.Code, err)
+	}
+	other := e.trip(f.owner, "Other", nil, nil)
+	_, err = svc.Link(e.ctx, other, f.guest, f.owner)
+	wantStatus(t, err, 404)
+}
+
+func TestGuestLinkReset(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	old, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	_, err := svc.ResetLink(e.ctx, f.trip, f.guest, f.member)
+	wantStatus(t, err, 403)
+	fresh, err := svc.ResetLink(e.ctx, f.trip, f.guest, f.owner)
+	if err != nil || fresh.Code == old.Code {
+		t.Fatalf("want a new code: %v", err)
+	}
+	_, err = svc.Page(e.ctx, old.Code)
+	wantStatus(t, err, 404)
+	if _, err := svc.Page(e.ctx, fresh.Code); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGuestPage(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	p, err := svc.Page(e.ctx, l.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Guest.Name != "Ramesh Thapa" || p.Trip.Title != "Mardi Himal" || p.Net != -300 {
+		t.Fatalf("guest %q trip %q net %d; want Ramesh Thapa, Mardi Himal, -300", p.Guest.Name, p.Trip.Title, p.Net)
+	}
+	// Balances: Asha paid 900, share 300+300 → +300; Bishal paid 300, share 300 → 0; Ramesh −300. Ramesh pays Asha.
+	if len(p.Pay) != 1 || p.Pay[0].ToName != "Asha" || p.Pay[0].Amount != 300 || len(p.Receive) != 0 {
+		t.Fatalf("want one payment of 300 to Asha; got pay %+v receive %+v", p.Pay, p.Receive)
+	}
+	shares := map[string]int64{}
+	for _, x := range p.Expenses {
+		shares[x.Title] = x.MyShare
+	}
+	if len(p.Expenses) != 3 || shares["Jeep"] != 300 || shares["Teahouse"] != 300 || shares["Permit"] != 300 {
+		t.Fatalf("want his three costs at 300 each; got %+v", p.Expenses)
+	}
+	if len(p.Plan) != 1 || p.Plan[0].Title != "Drive to Kande" {
+		t.Fatalf("want the plan; got %+v", p.Plan)
+	}
+	var going []string
+	for _, g := range p.Going {
+		going = append(going, g.Name)
+	}
+	if strings.Join(going, ",") != "Asha,Bishal,Ramesh" {
+		t.Fatalf("want first names of everyone travelling incl. guests; got %v", going)
+	}
+}
+
+func TestGuestPagePaymentDetails(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	// Make Ramesh owe Bishal instead: Bishal pays 600 more, shared by Ramesh alone.
+	if _, err := NewExpenseService().Create(e.ctx, f.trip, f.member, types.ExpenseInput{
+		Title: "Guide", Amount: 600, Date: types.Date(nepalDay(-3)), PaidBy: types.PartyRef{UserID: &f.member},
+		SplitMethod: "equal", SharedAmong: []types.ShareInput{{ExternalID: &f.guest}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	p, _ := svc.Page(e.ctx, l.Code)
+	var toBishal *types.GuestPay
+	for i := range p.Pay {
+		if p.Pay[i].ToName == "Bishal" {
+			toBishal = &p.Pay[i]
+		}
+	}
+	if toBishal == nil || toBishal.PaymentNote == nil || *toBishal.PaymentNote != "eSewa 9811111111" {
+		t.Fatalf("want Bishal's payment note on the line paying him; got %+v", p.Pay)
+	}
+}
+
+func TestGuestPageHasNoIdsOrEmails(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	p, _ := svc.Page(e.ctx, l.Code)
+	raw, _ := json.Marshal(p)
+	s := string(raw)
+	for _, id := range []uuid.UUID{f.owner, f.member, f.trip, f.guest} {
+		if strings.Contains(s, id.String()) {
+			t.Fatalf("guest page leaks an id: %s", s)
+		}
+	}
+	if strings.Contains(s, "@") || strings.Contains(s, "Gurung") || strings.Contains(s, "9800000000") {
+		t.Fatalf("guest page leaks an email, surname or the guest's contact: %s", s)
+	}
+}
+
+func TestGuestPageHidesHiddenMembers(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	if _, err := e.pool.Exec(e.ctx, "UPDATE trip_participants SET hide_on_public=true WHERE trip_id=$1 AND user_id=$2", f.trip, f.member); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	p, _ := svc.Page(e.ctx, l.Code)
+	raw, _ := json.Marshal(p)
+	if strings.Contains(string(raw), "Bishal") {
+		t.Fatalf("a member who hid their name shows: %s", raw)
+	}
+}
+
+func TestGuestPageStopsWhenOwnerSuspended(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET account_status='suspended' WHERE id=$1", f.owner); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.Page(e.ctx, l.Code)
+	wantStatus(t, err, 404)
+}
+
+func TestGuestPagePool(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	if _, err := e.pool.Exec(e.ctx, "INSERT INTO trip_pools (trip_id, collector_id, per_person) VALUES ($1,$2,1000)", f.trip, f.member); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	p, _ := svc.Page(e.ctx, l.Code)
+	for _, x := range p.Pay {
+		if x.ToName != "Bishal" {
+			t.Fatalf("with a pool everyone pays its collector; got %+v", p.Pay)
+		}
+	}
+	if len(p.Pay) == 0 {
+		t.Fatal("Ramesh still owes, via the pool")
+	}
+}

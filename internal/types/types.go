@@ -1062,3 +1062,35 @@ type PublicNameSetting struct {
 	Hidden    bool `json:"hidden"`
 	Organiser bool `json:"organiser,omitempty"`
 }
+
+// CardLinkResponse is a trip's card code: the shareable link is /c/<code> on the web app.
+type CardLinkResponse struct {
+	Code string `json:"code"`
+}
+
+// TripCardResponse is what a trip card shows, by its code. Shaped like the public trip response,
+// but with no ids, people or money beyond a per-person figure the trip already shows publicly.
+type TripCardResponse struct {
+	Trip          TripCardTrip          `json:"trip"`
+	Destinations  []TripCardDestination `json:"destinations"`
+	Travellers    int                   `json:"travellers"`
+	CostPerPerson *int64                `json:"cost_per_person,omitempty"`
+}
+
+type TripCardTrip struct {
+	Title string `json:"title"`
+	// A cover linked from another site. An uploaded cover's address names its uploader, so it's
+	// served through CoverPath instead.
+	CoverImage    *string `json:"cover_image"`
+	CoverPath     *string `json:"cover_path,omitempty"`
+	TripType      *string `json:"trip_type"`
+	StartLocation *string `json:"start_location"`
+	StartDate     *Date   `json:"start_date"`
+	EndDate       *Date   `json:"end_date"`
+	Currency      string  `json:"currency"`
+}
+
+type TripCardDestination struct {
+	Name      string `json:"name"`
+	SortOrder int32  `json:"sort_order"`
+}

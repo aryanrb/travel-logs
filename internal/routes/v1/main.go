@@ -20,6 +20,11 @@ var suspendedWrites = map[string]bool{
 	"DELETE " + Prefix + "/trips/:id/settlements/:sid":       true,
 	"POST " + Prefix + "/me/notifications/read":              true,
 	"POST " + Prefix + "/me/appeal":                          true,
+	// Suspended people still get notifications, so they may manage phone alerts.
+	"POST " + Prefix + "/me/push-subscriptions":   true,
+	"DELETE " + Prefix + "/me/push-subscriptions": true,
+	"PUT " + Prefix + "/me/alert-settings":        true,
+	"PUT " + Prefix + "/trips/:id/mute":           true,
 }
 
 // Load mounts all v1 routes. Auth (register/login) is public; everything else
@@ -43,15 +48,22 @@ func Load(router *echo.Group) {
 	nh := handlers.NewNotificationHandler()
 	chat := handlers.NewChatHandler()
 	mod := handlers.NewModerationHandler()
+	push := handlers.NewPushHandler()
+	rem := handlers.NewRemindersHandler()
+	todos := handlers.NewTodoHandler()
+	alerts := handlers.NewAlertSettingsHandler()
+	pay := handlers.NewPaymentHandler()
 
 	// Public — no auth (a bearer token, if sent, is read only where noted optional)
 	// Google is the only way in: email/password sign-up and login are switched off.
 	router.POST("/auth/google", ah.GoogleLogin) // verify Google ID token; logs in or signs up
 	router.GET("/public/trips", pub.List)
 	router.GET("/public/trips/:id", pub.Get)
+	router.GET("/public/trips/:id/similar", pub.Similar)
 	router.GET("/join/:token", rsvp.Join)              // auth optional
 	router.GET("/users/:id/profile", ppl.Profile)      // auth optional
 	router.GET("/public/trips/:id/comments", cmt.List) // auth optional
+	router.POST("/internal/reminders", rem.Run)        // X-Cron-Secret; 404 unless CRON_SECRET is set
 
 	// Authenticated
 	users := service.NewUserService()
@@ -74,8 +86,14 @@ func Load(router *echo.Group) {
 	p.POST("/reports", ppl.Report)
 	p.GET("/me/notifications", nh.List)
 	p.POST("/me/notifications/read", nh.MarkRead)
+	p.GET("/push/key", push.Key) // {enabled, public_key}
+	p.POST("/me/push-subscriptions", push.Subscribe)
+	p.DELETE("/me/push-subscriptions", push.Unsubscribe)
+	p.GET("/me/alert-settings", alerts.Get)
+	p.PUT("/me/alert-settings", alerts.SetTypes)
 	p.GET("/me", ah.Me)
 	p.PUT("/me", ah.UpdateProfile)
+	p.PUT("/me/payment", pay.Set) // {payment_qr, payment_note}; both replaced, empty clears
 	p.POST("/me/appeal", mod.Appeal)
 	p.POST("/invites/accept", ph.Accept)
 	p.POST("/invites/decline", ph.Decline)
@@ -89,6 +107,7 @@ func Load(router *echo.Group) {
 
 	// Moderators only (is_moderator is switched on by hand in the database)
 	m := p.Group("/mod", auth.RequireModerator(users.Status))
+	m.GET("/usage", handlers.NewUsageHandler().Report)
 	m.GET("/reports", mod.Reports)
 	m.POST("/reports/:id/resolve", mod.Resolve)
 	m.GET("/latest", mod.Latest)
@@ -113,6 +132,7 @@ func Load(router *echo.Group) {
 	t.POST("/:id/unarchive", th.Unarchive)
 	t.PUT("/:id/budget", th.SetBudget)
 	t.GET("/:id/activity", ev.Activity)
+	t.GET("/:id/payment-details", pay.ForTrip) // how members like to be paid back
 	t.POST("/:id/destinations", th.AddDestination)
 	t.DELETE("/:id/destinations/:destID", th.DeleteDestination)
 
@@ -121,6 +141,21 @@ func Load(router *echo.Group) {
 	t.POST("/:id/messages", chat.Post)
 	t.POST("/:id/messages/read", chat.MarkRead)
 	t.DELETE("/:id/messages/:messageId", chat.Delete)
+
+	// Whether my name shows on the trip's public page
+	t.GET("/:id/public-name", pub.PublicName)
+	t.PUT("/:id/public-name", pub.SetPublicName)
+
+	// Phone alerts for this trip, per person
+	t.GET("/:id/mute", alerts.TripMuted)
+	t.PUT("/:id/mute", alerts.MuteTrip)
+
+	// Shared to-do list (everyone reads; contributors add and edit; the assignee can tick off)
+	t.GET("/:id/todos", todos.List)
+	t.POST("/:id/todos", todos.Create)
+	t.PUT("/:id/todos/:todoId", todos.Update)
+	t.POST("/:id/todos/:todoId/done", todos.SetDone)
+	t.DELETE("/:id/todos/:todoId", todos.Delete)
 
 	// RSVP invite links (organiser = trip owner)
 	t.GET("/:id/invite-link", rsvp.GetLink)

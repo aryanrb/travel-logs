@@ -67,19 +67,27 @@ func (s *TimelineService) CreateEntry(ctx context.Context, tripID, userID uuid.U
 	if err := validateCoords(in.Lat, in.Lng); err != nil {
 		return nil, err
 	}
+	if err := validateEstimate(in.EstimatedCost); err != nil {
+		return nil, err
+	}
+	if in.Planned != nil && *in.Planned && in.Expense != nil {
+		return nil, errPlannedEntryCost
+	}
 
 	var created models.TimelineEntry
 	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		e, err := qtx.InsertEntry(ctx, models.InsertEntryParams{
-			TripID:      tripID,
-			Title:       in.Title,
-			Description: in.Description,
-			EntryDate:   in.EntryDate.Time(),
-			EntryTime:   in.EntryTime,
-			Location:    in.Location,
-			Lat:         in.Lat,
-			Lng:         in.Lng,
-			CreatedBy:   userID,
+			TripID:        tripID,
+			Title:         in.Title,
+			Description:   in.Description,
+			EntryDate:     in.EntryDate.Time(),
+			EntryTime:     in.EntryTime,
+			Location:      in.Location,
+			Lat:           in.Lat,
+			Lng:           in.Lng,
+			CreatedBy:     userID,
+			Planned:       in.Planned != nil && *in.Planned,
+			EstimatedCost: in.EstimatedCost,
 		})
 		if err != nil {
 			return nil, apperror.FromDB(err)
@@ -95,6 +103,12 @@ func (s *TimelineService) CreateEntry(ctx context.Context, tripID, userID uuid.U
 	})
 	if err != nil {
 		return nil, err
+	}
+	if in.Expense != nil {
+		afterExpenseSaved(ctx, s.q, tripID, userID)
+	}
+	if created.Planned {
+		recordUsage(ctx, s.q, usagePlanAdded, tripID)
 	}
 	return &created, nil
 }
@@ -131,6 +145,26 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 	if err := validateCoords(in.Lat, in.Lng); err != nil {
 		return err
 	}
+	if err := validateEstimate(in.EstimatedCost); err != nil {
+		return err
+	}
+	// Planned unless this edit says otherwise (Planned omitted keeps what it was).
+	planned := e.Planned
+	if in.Planned != nil {
+		planned = *in.Planned
+	}
+	if planned && in.Expense != nil {
+		return errPlannedEntryCost
+	}
+	if planned && !e.Planned {
+		has, err := s.q.EntryHasExpenses(ctx, &entryID)
+		if err != nil {
+			return apperror.FromDB(err)
+		}
+		if has {
+			return apperror.UnprocessableEntity("an activity with a shared cost has happened; it can't go back to the plan")
+		}
+	}
 	uid := userID
 	params := models.UpdateEntryParams{
 		Title:          in.Title,
@@ -142,8 +176,11 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 		Lng:            in.Lng,
 		LastModifiedBy: &uid,
 		ID:             entryID,
+		SetPlan:        in.Planned != nil,
+		Planned:        in.Planned != nil && *in.Planned,
+		EstimatedCost:  in.EstimatedCost,
 	}
-	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
 		if err := qtx.UpdateEntry(ctx, params); err != nil {
 			return nil, apperror.FromDB(err)
 		}
@@ -155,6 +192,10 @@ func (s *TimelineService) UpdateEntry(ctx context.Context, tripID, entryID, user
 		return &activity{TripID: tripID, Action: "updated", SubjectType: "entry", SubjectID: &entryID,
 			Data: eventData{Title: in.Title}}, nil
 	})
+	if err == nil && in.Expense != nil {
+		afterExpenseSaved(ctx, s.q, tripID, userID)
+	}
+	return err
 }
 
 func (s *TimelineService) DeleteEntry(ctx context.Context, tripID, entryID, userID uuid.UUID) error {
@@ -262,4 +303,16 @@ func (s *TimelineService) DeletePhoto(ctx context.Context, tripID, photoID, user
 		return &activity{TripID: tripID, Action: "deleted", SubjectType: "photo", SubjectID: &p.ID,
 			Data: eventData{Title: photoTitle(p)}}, nil
 	})
+}
+
+// errPlannedEntryCost: a planned activity hasn't happened, so its cost is only an estimate and
+// can't be split as an expense. Mirrors validateJourneyPlan.
+var errPlannedEntryCost = apperror.UnprocessableEntity("a planned activity can't have a shared cost yet; mark it done first")
+
+// validateEstimate checks a planned activity's estimated cost: positive when given.
+func validateEstimate(v *int64) error {
+	if v != nil && *v <= 0 {
+		return apperror.UnprocessableEntity("estimated_cost must be greater than zero")
+	}
+	return nil
 }

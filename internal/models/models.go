@@ -28,6 +28,14 @@ type Block struct {
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
+type BudgetAlert struct {
+	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
+	Scope     string    `db:"scope" json:"scope"`
+	Level     string    `db:"level" json:"level"`
+	Budget    int64     `db:"budget" json:"budget"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
 type Comment struct {
 	ID        uuid.UUID  `db:"id" json:"id"`
 	TripID    uuid.UUID  `db:"trip_id" json:"trip_id"`
@@ -128,6 +136,8 @@ type Notification struct {
 	Read       bool       `db:"read" json:"read"`
 	CreatedAt  time.Time  `db:"created_at" json:"created_at"`
 	SubjectID  *uuid.UUID `db:"subject_id" json:"subject_id"`
+	Amount     *int64     `db:"amount" json:"amount"`
+	Detail     *string    `db:"detail" json:"detail"`
 }
 
 type Photo struct {
@@ -139,6 +149,25 @@ type Photo struct {
 	TakenDate *time.Time `db:"taken_date" json:"taken_date"`
 	CreatedBy uuid.UUID  `db:"created_by" json:"created_by"`
 	CreatedAt time.Time  `db:"created_at" json:"created_at"`
+}
+
+type PushMutedTrip struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+type PushMutedType struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Type   string    `db:"type" json:"type"`
+}
+
+type PushSubscription struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	Endpoint  string    `db:"endpoint" json:"endpoint"`
+	P256dh    string    `db:"p256dh" json:"p256dh"`
+	Auth      string    `db:"auth" json:"auth"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
 type Report struct {
@@ -171,6 +200,13 @@ type SavedTrip struct {
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
+type SettleReminder struct {
+	TripID     uuid.UUID `db:"trip_id" json:"trip_id"`
+	UserID     uuid.UUID `db:"user_id" json:"user_id"`
+	Sent       int32     `db:"sent" json:"sent"`
+	LastSentAt time.Time `db:"last_sent_at" json:"last_sent_at"`
+}
+
 type Settlement struct {
 	ID             uuid.UUID  `db:"id" json:"id"`
 	TripID         uuid.UUID  `db:"trip_id" json:"trip_id"`
@@ -201,6 +237,8 @@ type TimelineEntry struct {
 	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
 	Lat            *float64   `db:"lat" json:"lat"`
 	Lng            *float64   `db:"lng" json:"lng"`
+	Planned        bool       `db:"planned" json:"planned"`
+	EstimatedCost  *int64     `db:"estimated_cost" json:"estimated_cost"`
 }
 
 type Transportation struct {
@@ -222,28 +260,31 @@ type Transportation struct {
 	StartLng       *float64   `db:"start_lng" json:"start_lng"`
 	DestinationLat *float64   `db:"destination_lat" json:"destination_lat"`
 	DestinationLng *float64   `db:"destination_lng" json:"destination_lng"`
+	Planned        bool       `db:"planned" json:"planned"`
 }
 
 type Trip struct {
-	ID              uuid.UUID  `db:"id" json:"id"`
-	OwnerID         uuid.UUID  `db:"owner_id" json:"owner_id"`
-	Title           string     `db:"title" json:"title"`
-	CoverImage      *string    `db:"cover_image" json:"cover_image"`
-	Description     *string    `db:"description" json:"description"`
-	StartDate       *time.Time `db:"start_date" json:"start_date"`
-	EndDate         *time.Time `db:"end_date" json:"end_date"`
-	StartLocation   *string    `db:"start_location" json:"start_location"`
-	TripType        *string    `db:"trip_type" json:"trip_type"`
-	Currency        string     `db:"currency" json:"currency"`
-	IsPublic        bool       `db:"is_public" json:"is_public"`
-	ArchivedAt      *time.Time `db:"archived_at" json:"archived_at"`
-	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
-	UpdatedAt       time.Time  `db:"updated_at" json:"updated_at"`
-	ShowCostsPublic bool       `db:"show_costs_public" json:"show_costs_public"`
-	BudgetAmount    *int64     `db:"budget_amount" json:"budget_amount"`
-	StartLat        *float64   `db:"start_lat" json:"start_lat"`
-	StartLng        *float64   `db:"start_lng" json:"start_lng"`
-	OwnerGoing      bool       `db:"owner_going" json:"owner_going"`
+	ID               uuid.UUID  `db:"id" json:"id"`
+	OwnerID          uuid.UUID  `db:"owner_id" json:"owner_id"`
+	Title            string     `db:"title" json:"title"`
+	CoverImage       *string    `db:"cover_image" json:"cover_image"`
+	Description      *string    `db:"description" json:"description"`
+	StartDate        *time.Time `db:"start_date" json:"start_date"`
+	EndDate          *time.Time `db:"end_date" json:"end_date"`
+	StartLocation    *string    `db:"start_location" json:"start_location"`
+	TripType         *string    `db:"trip_type" json:"trip_type"`
+	Currency         string     `db:"currency" json:"currency"`
+	IsPublic         bool       `db:"is_public" json:"is_public"`
+	ArchivedAt       *time.Time `db:"archived_at" json:"archived_at"`
+	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt        time.Time  `db:"updated_at" json:"updated_at"`
+	ShowCostsPublic  bool       `db:"show_costs_public" json:"show_costs_public"`
+	BudgetAmount     *int64     `db:"budget_amount" json:"budget_amount"`
+	StartLat         *float64   `db:"start_lat" json:"start_lat"`
+	StartLng         *float64   `db:"start_lng" json:"start_lng"`
+	OwnerGoing       bool       `db:"owner_going" json:"owner_going"`
+	StartRemindedFor *time.Time `db:"start_reminded_for" json:"start_reminded_for"`
+	BudgetPerPerson  bool       `db:"budget_per_person" json:"budget_per_person"`
 }
 
 type TripCategoryBudget struct {
@@ -309,17 +350,39 @@ type TripParticipant struct {
 	InviteToken  *string    `db:"invite_token" json:"invite_token"`
 	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
 	AcceptedAt   *time.Time `db:"accepted_at" json:"accepted_at"`
+	HideOnPublic bool       `db:"hide_on_public" json:"hide_on_public"`
 }
 
 type TripPool struct {
-	TripID      uuid.UUID  `db:"trip_id" json:"trip_id"`
-	CollectorID uuid.UUID  `db:"collector_id" json:"collector_id"`
-	PerPerson   int64      `db:"per_person" json:"per_person"`
-	DueDate     *time.Time `db:"due_date" json:"due_date"`
-	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time  `db:"updated_at" json:"updated_at"`
-	PaymentQr   *string    `db:"payment_qr" json:"payment_qr"`
-	RemindedAt  *time.Time `db:"reminded_at" json:"reminded_at"`
+	TripID         uuid.UUID  `db:"trip_id" json:"trip_id"`
+	CollectorID    uuid.UUID  `db:"collector_id" json:"collector_id"`
+	PerPerson      int64      `db:"per_person" json:"per_person"`
+	DueDate        *time.Time `db:"due_date" json:"due_date"`
+	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
+	PaymentQr      *string    `db:"payment_qr" json:"payment_qr"`
+	RemindedAt     *time.Time `db:"reminded_at" json:"reminded_at"`
+	DueRemindedFor *time.Time `db:"due_reminded_for" json:"due_reminded_for"`
+}
+
+type TripTodo struct {
+	ID             uuid.UUID  `db:"id" json:"id"`
+	TripID         uuid.UUID  `db:"trip_id" json:"trip_id"`
+	Title          string     `db:"title" json:"title"`
+	AssigneeID     *uuid.UUID `db:"assignee_id" json:"assignee_id"`
+	DueDate        *time.Time `db:"due_date" json:"due_date"`
+	DoneAt         *time.Time `db:"done_at" json:"done_at"`
+	DoneBy         *uuid.UUID `db:"done_by" json:"done_by"`
+	CreatedBy      *uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
+	DueRemindedFor *time.Time `db:"due_reminded_for" json:"due_reminded_for"`
+}
+
+type UsageEvent struct {
+	Event     string    `db:"event" json:"event"`
+	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
 type User struct {
@@ -337,4 +400,6 @@ type User struct {
 	RestrictionReason   *string    `db:"restriction_reason" json:"restriction_reason"`
 	RestrictionNote     *string    `db:"restriction_note" json:"restriction_note"`
 	RestrictionReportID *uuid.UUID `db:"restriction_report_id" json:"restriction_report_id"`
+	PaymentQr           *string    `db:"payment_qr" json:"payment_qr"`
+	PaymentNote         *string    `db:"payment_note" json:"payment_note"`
 }

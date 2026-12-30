@@ -12,7 +12,7 @@ import (
 )
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id FROM users WHERE email = $1
+SELECT id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id, payment_qr, payment_note FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -33,12 +33,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.RestrictionReason,
 		&i.RestrictionNote,
 		&i.RestrictionReportID,
+		&i.PaymentQr,
+		&i.PaymentNote,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id FROM users WHERE id = $1
+SELECT id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id, payment_qr, payment_note FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -59,6 +61,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.RestrictionReason,
 		&i.RestrictionNote,
 		&i.RestrictionReportID,
+		&i.PaymentQr,
+		&i.PaymentNote,
 	)
 	return i, err
 }
@@ -102,7 +106,7 @@ func (q *Queries) GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetUser
 const insertUser = `-- name: InsertUser :one
 INSERT INTO users (email, password_hash, name)
 VALUES ($1, $2, $3)
-RETURNING id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id
+RETURNING id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id, payment_qr, payment_note
 `
 
 type InsertUserParams struct {
@@ -129,6 +133,8 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (User, e
 		&i.RestrictionReason,
 		&i.RestrictionNote,
 		&i.RestrictionReportID,
+		&i.PaymentQr,
+		&i.PaymentNote,
 	)
 	return i, err
 }
@@ -182,6 +188,56 @@ func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]Sea
 	return items, nil
 }
 
+const setUserPayment = `-- name: SetUserPayment :exec
+UPDATE users SET payment_qr = $1, payment_note = $2 WHERE id = $3
+`
+
+type SetUserPaymentParams struct {
+	PaymentQr   *string   `db:"payment_qr" json:"payment_qr"`
+	PaymentNote *string   `db:"payment_note" json:"payment_note"`
+	ID          uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *Queries) SetUserPayment(ctx context.Context, arg SetUserPaymentParams) error {
+	_, err := q.db.Exec(ctx, setUserPayment, arg.PaymentQr, arg.PaymentNote, arg.ID)
+	return err
+}
+
+const tripPaymentDetails = `-- name: TripPaymentDetails :many
+SELECT u.id AS user_id, u.payment_qr, u.payment_note FROM users u
+WHERE (u.payment_qr IS NOT NULL OR u.payment_note IS NOT NULL)
+  AND (u.id = (SELECT t.owner_id FROM trips t WHERE t.id = $1)
+    OR u.id IN (SELECT p.user_id FROM trip_participants p
+                WHERE p.trip_id = $1 AND p.status = 'accepted' AND p.user_id IS NOT NULL))
+`
+
+type TripPaymentDetailsRow struct {
+	UserID      uuid.UUID `db:"user_id" json:"user_id"`
+	PaymentQr   *string   `db:"payment_qr" json:"payment_qr"`
+	PaymentNote *string   `db:"payment_note" json:"payment_note"`
+}
+
+// Payment details of the trip's owner and accepted members who set any.
+func (q *Queries) TripPaymentDetails(ctx context.Context, tripID uuid.UUID) ([]TripPaymentDetailsRow, error) {
+	rows, err := q.db.Query(ctx, tripPaymentDetails, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TripPaymentDetailsRow{}
+	for rows.Next() {
+		var i TripPaymentDetailsRow
+		if err := rows.Scan(&i.UserID, &i.PaymentQr, &i.PaymentNote); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateUserProfile = `-- name: UpdateUserProfile :exec
 UPDATE users SET
     name = $1,
@@ -218,7 +274,7 @@ const upsertGoogleUser = `-- name: UpsertGoogleUser :one
 INSERT INTO users (email, password_hash, name, photo_url)
 VALUES ($1, '', $2, $3)
 ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-RETURNING id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id
+RETURNING id, email, password_hash, name, photo_url, created_at, bio, is_moderator, account_status, restricted_at, restricted_by, restriction_reason, restriction_note, restriction_report_id, payment_qr, payment_note
 `
 
 type UpsertGoogleUserParams struct {
@@ -248,6 +304,8 @@ func (q *Queries) UpsertGoogleUser(ctx context.Context, arg UpsertGoogleUserPara
 		&i.RestrictionReason,
 		&i.RestrictionNote,
 		&i.RestrictionReportID,
+		&i.PaymentQr,
+		&i.PaymentNote,
 	)
 	return i, err
 }

@@ -31,7 +31,7 @@ func (q *Queries) DeletePool(ctx context.Context, tripID uuid.UUID) error {
 }
 
 const getPool = `-- name: GetPool :one
-SELECT trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr, reminded_at FROM trip_pools WHERE trip_id = $1
+SELECT trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr, reminded_at, due_reminded_for FROM trip_pools WHERE trip_id = $1
 `
 
 func (q *Queries) GetPool(ctx context.Context, tripID uuid.UUID) (TripPool, error) {
@@ -46,6 +46,7 @@ func (q *Queries) GetPool(ctx context.Context, tripID uuid.UUID) (TripPool, erro
 		&i.UpdatedAt,
 		&i.PaymentQr,
 		&i.RemindedAt,
+		&i.DueRemindedFor,
 	)
 	return i, err
 }
@@ -156,7 +157,7 @@ ON CONFLICT (trip_id) DO UPDATE SET
     -- The QR belongs to the collector: a new collector starts without one.
     payment_qr = CASE WHEN trip_pools.collector_id = EXCLUDED.collector_id THEN trip_pools.payment_qr END,
     updated_at = now()
-RETURNING trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr, reminded_at
+RETURNING trip_id, collector_id, per_person, due_date, created_at, updated_at, payment_qr, reminded_at, due_reminded_for
 `
 
 type UpsertPoolParams struct {
@@ -183,6 +184,7 @@ func (q *Queries) UpsertPool(ctx context.Context, arg UpsertPoolParams) (TripPoo
 		&i.UpdatedAt,
 		&i.PaymentQr,
 		&i.RemindedAt,
+		&i.DueRemindedFor,
 	)
 	return i, err
 }

@@ -1,6 +1,8 @@
 package services
 
 import (
+	"net/http"
+	"slices"
 	"testing"
 
 	"travel-service/internal/models"
@@ -105,6 +107,20 @@ func TestTripBudget(t *testing.T) {
 	}
 	if tr.BudgetAmount == nil || *tr.BudgetAmount != 500000 || len(tr.CategoryBudgets) != 2 {
 		t.Fatalf("set result wrong: amount=%v cats=%d", tr.BudgetAmount, len(tr.CategoryBudgets))
+	}
+	// An older app still sends "transport"; it's stored under the expense name.
+	var names []string
+	for _, c := range tr.CategoryBudgets {
+		names = append(names, c.Category)
+	}
+	if !slices.Contains(names, "transportation") || slices.Contains(names, "transport") {
+		t.Fatalf("legacy name not normalised: %v", names)
+	}
+	// Both spellings of one category in the same request are a duplicate.
+	if _, err := ts.SetBudget(e.ctx, trip, owner, types.BudgetInput{CategoryBudgets: []types.CategoryBudgetInput{
+		{Category: "fees", Amount: 1}, {Category: "tickets", Amount: 2},
+	}}); statusOf(err) != http.StatusUnprocessableEntity {
+		t.Fatalf("fees + tickets: %v", err)
 	}
 
 	// Replace entirely.

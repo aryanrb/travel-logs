@@ -2,11 +2,11 @@
 INSERT INTO transportation (
     trip_id, entry_id, expense_id, type, start_point, destination,
     depart_at, distance_km, duration_min, cost_amount, notes, created_by,
-    start_lat, start_lng, destination_lat, destination_lng
+    start_lat, start_lng, destination_lat, destination_lng, planned
 ) VALUES (
     @trip_id, @entry_id, @expense_id, @type, @start_point, @destination,
     @depart_at, @distance_km, @duration_min, @cost_amount, @notes, @created_by,
-    @start_lat, @start_lng, @destination_lat, @destination_lng
+    @start_lat, @start_lng, @destination_lat, @destination_lng, @planned
 )
 RETURNING *;
 
@@ -31,7 +31,8 @@ UPDATE transportation SET
     start_lat = @start_lat,
     start_lng = @start_lng,
     destination_lat = @destination_lat,
-    destination_lng = @destination_lng
+    destination_lng = @destination_lng,
+    planned = CASE WHEN @set_plan::boolean THEN @planned::boolean ELSE planned END
 WHERE id = @id;
 
 -- name: DeleteTransport :exec
@@ -40,5 +41,5 @@ DELETE FROM transportation WHERE id = @id;
 -- name: TransportBreakdown :many
 SELECT type, COUNT(*) AS count, COALESCE(SUM(distance_km), 0)::double precision AS total_distance_km
 FROM transportation
-WHERE trip_id = @trip_id
+WHERE trip_id = @trip_id AND NOT planned -- journeys still in the plan haven't been travelled
 GROUP BY type;

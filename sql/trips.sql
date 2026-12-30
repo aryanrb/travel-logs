@@ -40,7 +40,7 @@ WHERE id = @id;
 UPDATE trips SET is_public = @is_public, show_costs_public = @show_costs_public, updated_at = now() WHERE id = @id;
 
 -- name: SetTripBudget :exec
-UPDATE trips SET budget_amount = @budget_amount, updated_at = now() WHERE id = @id;
+UPDATE trips SET budget_amount = @budget_amount, budget_per_person = @budget_per_person, updated_at = now() WHERE id = @id;
 
 -- name: UpdateTripStartCoords :exec
 UPDATE trips SET start_lat = @start_lat, start_lng = @start_lng WHERE id = @id;

@@ -1,4 +1,4 @@
-.PHONY: watch generate migrate rollback new tidy run test test-db
+.PHONY: watch generate migrate rollback new tidy run test test-db vapid-keys
 
 include .env
 
@@ -19,6 +19,10 @@ new:
 
 run:
 	go run .
+
+# Prints a new web push key pair. Generate once per environment and keep it.
+vapid-keys:
+	go run ./cmd/vapidkeys
 
 test:
 	go test ./...

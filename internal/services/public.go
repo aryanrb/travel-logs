@@ -108,6 +108,16 @@ func shiftPtr(t *time.Time, d time.Duration) *time.Time {
 // following, sorting and paging — happens here so conversion and cost filters
 // stay correct across pages.
 func (s *PublicService) ListTrips(ctx context.Context, p types.ExploreParams, viewerID *uuid.UUID) (*types.PublicTripListResponse, error) {
+	items, err := s.exploreItems(ctx, p, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	sortExplore(items, p.Sort)
+	return pageItems(items, p.Cursor, p.Limit), nil
+}
+
+// exploreItems is every public trip that passes the filters, unsorted and unpaged, with the viewer's flags.
+func (s *PublicService) exploreItems(ctx context.Context, p types.ExploreParams, viewerID *uuid.UUID) ([]types.PublicTripListItem, error) {
 	rows, err := s.q.ListPublicTripsForExplore(ctx, models.ListPublicTripsForExploreParams{
 		Q:        strings.TrimSpace(p.Q),
 		TripType: strings.TrimSpace(p.TripType),
@@ -204,8 +214,103 @@ func (s *PublicService) ListTrips(ctx context.Context, p types.ExploreParams, vi
 	if err := decorateViewerFlags(ctx, s.q, items, viewerID); err != nil {
 		return nil, err
 	}
-	sortExplore(items, p.Sort)
-	return pageItems(items, p.Cursor, p.Limit), nil
+	return items, nil
+}
+
+const similarLimit = 4
+
+// Similar suggests up to four other public trips like this one: sharing places on the route counts
+// most, then the same trip type, then a similar length. Trips with nothing in common aren't suggested.
+// 404 unless the trip itself is public.
+func (s *PublicService) Similar(ctx context.Context, tripID uuid.UUID, viewerID *uuid.UUID) (*types.PublicTripListResponse, error) {
+	if err := s.ensurePublic(ctx, tripID); err != nil {
+		return nil, err
+	}
+	items, err := s.exploreItems(ctx, types.ExploreParams{}, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	var src *types.PublicTripListItem
+	for i := range items {
+		if items[i].Trip.ID == tripID {
+			src = &items[i]
+		}
+	}
+	out := []types.PublicTripListItem{}
+	if src == nil {
+		return &types.PublicTripListResponse{Trips: out}, nil // e.g. its owner is blocked
+	}
+	type scored struct {
+		item  types.PublicTripListItem
+		score int
+	}
+	var cands []scored
+	for _, it := range items {
+		if it.Trip.ID == tripID {
+			continue
+		}
+		if n := similarity(*src, it); n > 0 {
+			cands = append(cands, scored{it, n})
+		}
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].score != cands[j].score {
+			return cands[i].score > cands[j].score
+		}
+		return cands[i].item.Likes+cands[i].item.Saves > cands[j].item.Likes+cands[j].item.Saves
+	})
+	for i := 0; i < len(cands) && i < similarLimit; i++ {
+		out = append(out, cands[i].item)
+	}
+	return &types.PublicTripListResponse{Trips: out}, nil
+}
+
+// placeKey normalises a place name for comparison: "Poon Hill " and "poon hill" are the same place.
+func placeKey(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func tripPlaces(it types.PublicTripListItem) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range it.Destinations {
+		if k := placeKey(d); k != "" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func listItemDays(t types.PublicTripSafe) (int, bool) {
+	if t.StartDate == nil || t.EndDate == nil {
+		return 0, false
+	}
+	return int(t.EndDate.Time().Sub(t.StartDate.Time()).Hours()/24) + 1, true
+}
+
+// similarity scores how alike two trips are: 3 per shared destination, 2 for the same trip type and 1
+// for lengths within two days of each other. Type and length alone only count alongside a shared place
+// or each other, so "any 5-day trip" isn't suggested on its own.
+func similarity(a, b types.PublicTripListItem) int {
+	shared := 0
+	bp := tripPlaces(b)
+	for k := range tripPlaces(a) {
+		if bp[k] {
+			shared++
+		}
+	}
+	sameType := a.Trip.TripType != nil && b.Trip.TripType != nil && *a.Trip.TripType != "" && strings.EqualFold(*a.Trip.TripType, *b.Trip.TripType)
+	da, oka := listItemDays(a.Trip)
+	db, okb := listItemDays(b.Trip)
+	closeLen := oka && okb && da-db <= 2 && db-da <= 2
+	score := shared * 3
+	if sameType {
+		score += 2
+	}
+	if closeLen {
+		score++
+	}
+	if shared == 0 && !(sameType && closeLen) {
+		return 0
+	}
+	return score
 }
 
 // decorateViewerFlags sets liked_by_me/saved_by_me for a signed-in viewer across
@@ -432,7 +537,7 @@ func (s *PublicService) GetTrip(ctx context.Context, tripID uuid.UUID, viewerID 
 	people := make([]types.PublicPerson, 0, len(collabs)+1)
 	people = append(people, types.PublicPerson{Name: row.OwnerName, Role: "owner"})
 	for _, c := range collabs {
-		people = append(people, types.PublicPerson{Name: c.Name, Role: c.Role})
+		people = append(people, types.PublicPerson{Name: publicMemberName(c.Name, c.HideOnPublic), Role: c.Role})
 	}
 	travellers := len(people)
 
@@ -440,22 +545,35 @@ func (s *PublicService) GetTrip(ctx context.Context, tripID uuid.UUID, viewerID 
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	entries := make([]types.PublicEntry, len(rawEntries))
-	for i, e := range rawEntries {
-		entries[i] = types.PublicEntry{
+	// Plans that never happened aren't part of the published trip.
+	entries := make([]types.PublicEntry, 0, len(rawEntries))
+	for _, e := range rawEntries {
+		if e.Planned {
+			continue
+		}
+		entries = append(entries, types.PublicEntry{
 			ID: e.ID, Title: e.Title, Description: e.Description,
 			EntryDate: types.Date(e.EntryDate), EntryTime: e.EntryTime, Location: e.Location,
 			Lat: e.Lat, Lng: e.Lng,
-		}
+		})
 	}
 
 	rawTrans, err := s.q.ListTransport(ctx, tripID)
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
-	trans := make([]types.PublicTransport, len(rawTrans))
-	for i, t := range rawTrans {
-		trans[i] = toPublicTransport(t, trip.ShowCostsPublic)
+	// Journeys still in the plan aren't part of the published trip, and neither are journeys inside a
+	// planned activity (which is left out above, so they'd point at nothing).
+	shown := make(map[uuid.UUID]bool, len(entries))
+	for _, e := range entries {
+		shown[e.ID] = true
+	}
+	trans := make([]types.PublicTransport, 0, len(rawTrans))
+	for _, t := range rawTrans {
+		if t.Planned || (t.EntryID != nil && !shown[*t.EntryID]) {
+			continue
+		}
+		trans = append(trans, toPublicTransport(t, trip.ShowCostsPublic))
 	}
 
 	rawPhotos, err := s.q.ListTripPhotos(ctx, tripID)
@@ -477,7 +595,12 @@ func (s *PublicService) GetTrip(ctx context.Context, tripID uuid.UUID, viewerID 
 			return nil, apperror.FromDB(err)
 		}
 	}
-	budget := buildPublicBudget(trip.ShowCostsPublic, trip.Currency, total, travellers, cats, trip.BudgetAmount)
+	members, err := tripMembers(ctx, s.q, tripID)
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	planned, _, _ := effectiveBudget(trip, nil, members)
+	budget := buildPublicBudget(trip.ShowCostsPublic, trip.Currency, total, travellers, cats, planned)
 
 	likes, _ := s.q.CountLikes(ctx, tripID)
 	saves, _ := s.q.CountSaves(ctx, tripID)
@@ -575,14 +698,20 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 		}
 	}
 
-	// Remap source entry ids → new entry ids so copied journeys point at copies.
+	// Remap source entry ids → new entry ids so copied journeys point at copies. The copy is a plan:
+	// its activities start planned (without estimates: per-activity costs aren't public). The source's
+	// own unfinished plans aren't public, so they aren't copied.
 	entryMap := make(map[uuid.UUID]uuid.UUID, len(entries))
 	for _, e := range entries {
+		if e.Planned {
+			continue
+		}
 		ne, err := qtx.InsertEntry(ctx, models.InsertEntryParams{
 			TripID: trip.ID, Title: e.Title, Description: e.Description,
 			EntryDate: shiftTime(e.EntryDate, delta), EntryTime: e.EntryTime, Location: e.Location,
 			Lat: e.Lat, Lng: e.Lng,
 			CreatedBy: callerID,
+			Planned:   true,
 		})
 		if err != nil {
 			return nil, apperror.FromDB(err)
@@ -591,11 +720,17 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 	}
 
 	for _, j := range journeys {
+		// Same as the public page: no unfinished journeys, nor journeys inside an unfinished activity.
+		if j.Planned {
+			continue
+		}
 		var entryID *uuid.UUID
 		if j.EntryID != nil {
-			if nid, ok := entryMap[*j.EntryID]; ok {
-				entryID = &nid
+			nid, ok := entryMap[*j.EntryID]
+			if !ok {
+				continue
 			}
+			entryID = &nid
 		}
 		if _, err := qtx.InsertTransport(ctx, models.InsertTransportParams{
 			TripID:         trip.ID,
@@ -614,6 +749,7 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 			StartLng:       j.StartLng,
 			DestinationLat: j.DestinationLat,
 			DestinationLng: j.DestinationLng,
+			Planned:        true, // a copy is a plan: nobody has travelled it yet
 		}); err != nil {
 			return nil, apperror.FromDB(err)
 		}
@@ -628,6 +764,7 @@ func (s *PublicService) Copy(ctx context.Context, sourceID, callerID uuid.UUID, 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.Internal("could not copy trip")
 	}
+	recordUsage(ctx, s.q, usageTripCopied, trip.ID)
 	return &trip, nil
 }
 
@@ -673,4 +810,46 @@ func (s *PublicService) ListSaved(ctx context.Context, userID uuid.UUID) (*types
 		}
 	}
 	return &types.PublicTripListResponse{Trips: items}, nil
+}
+
+// publicMemberName is how a member appears on a public trip page: their first name, or "A traveller" if
+// they asked to be left off. The organiser published the trip and is shown in full.
+func publicMemberName(name string, hidden bool) string {
+	if f := strings.Fields(name); !hidden && len(f) > 0 {
+		return f[0]
+	}
+	return "A traveller"
+}
+
+// PublicName reads whether the caller keeps their name off this trip's public page.
+func (s *PublicService) PublicName(ctx context.Context, tripID, userID uuid.UUID) (*types.PublicNameSetting, error) {
+	role, _, err := requireViewer(ctx, s.q, tripID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if role == RoleOwner {
+		return &types.PublicNameSetting{Hidden: false, Organiser: true}, nil
+	}
+	uid := userID
+	hidden, err := s.q.GetHideOnPublic(ctx, models.GetHideOnPublicParams{TripID: tripID, UserID: &uid})
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	return &types.PublicNameSetting{Hidden: hidden}, nil
+}
+
+// SetPublicName lets a member keep their name off the public page. The organiser can't: they published it.
+func (s *PublicService) SetPublicName(ctx context.Context, tripID, userID uuid.UUID, hidden bool) (*types.PublicNameSetting, error) {
+	role, _, err := requireViewer(ctx, s.q, tripID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if role == RoleOwner {
+		return nil, apperror.UnprocessableEntity("the organiser is always shown on a trip they make public")
+	}
+	uid := userID
+	if _, err := s.q.SetHideOnPublic(ctx, models.SetHideOnPublicParams{TripID: tripID, UserID: &uid, Hidden: hidden}); err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	return &types.PublicNameSetting{Hidden: hidden}, nil
 }

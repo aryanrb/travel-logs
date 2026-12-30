@@ -22,11 +22,15 @@ type notifyParams struct {
 	CommentID  *uuid.UUID
 	RSVPStatus *string
 	SubjectID  *uuid.UUID // what it's about, so it can be acted on in place
+	Amount     *int64     // money reminders: the amount, in the trip currency's minor units
+	Detail     *string    // wording detail, e.g. a budget alert's category
 }
 
 // notify records a notification unless it would notify someone about their own
 // action, or cross a block in either direction. Best-effort: a failure is logged,
 // never surfaced — a missed notification must not fail the action that caused it.
+// Also sent as a phone alert when push is set up (see push.go); every caller runs
+// outside a transaction, so the row is committed when the push goroutine reads it.
 func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 	if p.ActorID != nil && *p.ActorID == p.UserID {
 		return // never notify people about their own actions
@@ -36,7 +40,7 @@ func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 			return
 		}
 	}
-	if _, err := q.InsertNotification(ctx, models.InsertNotificationParams{
+	n, err := q.InsertNotification(ctx, models.InsertNotificationParams{
 		UserID:     p.UserID,
 		Type:       p.Type,
 		ActorID:    p.ActorID,
@@ -44,9 +48,14 @@ func notify(ctx context.Context, q *models.Queries, p notifyParams) {
 		CommentID:  p.CommentID,
 		RsvpStatus: p.RSVPStatus,
 		SubjectID:  p.SubjectID,
-	}); err != nil {
+		Amount:     p.Amount,
+		Detail:     p.Detail,
+	})
+	if err != nil {
 		zap.L().Named("notify").Warn("insert notification", zap.Error(err))
+		return
 	}
+	pushAsync(n.ID)
 }
 
 const notificationPageSize = 30
@@ -89,13 +98,15 @@ func (s *NotificationService) List(ctx context.Context, userID uuid.UUID, cursor
 		}
 		item := types.NotificationItem{
 			ID: r.ID, Type: r.Type, CommentID: r.CommentID, RSVPStatus: r.RsvpStatus, SubjectID: r.SubjectID,
-			CreatedAt: r.CreatedAt, Read: r.Read,
+			Amount: r.Amount, Detail: r.Detail, CreatedAt: r.CreatedAt, Read: r.Read,
 		}
 		if r.ActorID != nil {
 			item.Actor = &types.NotificationActor{ID: *r.ActorID, Name: strVal(r.ActorName), PhotoURL: r.ActorPhotoUrl}
 		}
 		if r.TripID != nil {
-			item.Trip = &types.NotificationTrip{ID: *r.TripID, Title: strVal(r.TripTitle)}
+			item.Trip = &types.NotificationTrip{
+				ID: *r.TripID, Title: strVal(r.TripTitle), Currency: strVal(r.TripCurrency), StartDate: types.DateFromPtr(r.TripStartDate),
+			}
 		}
 		items = append(items, item)
 	}

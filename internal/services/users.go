@@ -3,7 +3,9 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -186,6 +188,8 @@ func (s *UserService) Me(ctx context.Context, userID uuid.UUID) (*types.PublicUs
 	}
 	pu := publicUser(u)
 	pu.IsModerator = &u.IsModerator
+	pu.PaymentQR, pu.PaymentNote = u.PaymentQr, u.PaymentNote
+	pu.CreatedAt = &u.CreatedAt
 	if pu.Restriction, err = NewAppealService().MyRestriction(ctx, userID); err != nil {
 		return nil, err
 	}
@@ -212,4 +216,41 @@ func (s *UserService) UpdateProfile(ctx context.Context, userID uuid.UUID, in ty
 		SetBio: in.Bio != nil, Bio: bio,
 		ID: userID,
 	}))
+}
+
+// maxPaymentNoteLen bounds the payment note ("Khalti 98XXXXXXXX").
+const maxPaymentNoteLen = 120
+
+// SetPayment saves how the caller likes to be paid back. Both fields are replaced; empty clears.
+func (s *UserService) SetPayment(ctx context.Context, userID uuid.UUID, in types.PaymentInput) error {
+	qr, err := normalizeHTTPSURL(in.PaymentQR)
+	if err != nil {
+		return err
+	}
+	var note *string
+	if in.PaymentNote != nil {
+		if n := strings.TrimSpace(*in.PaymentNote); n != "" {
+			if utf8.RuneCountInString(n) > maxPaymentNoteLen {
+				return apperror.UnprocessableEntity(fmt.Sprintf("keep the payment note to %d characters", maxPaymentNoteLen))
+			}
+			note = &n
+		}
+	}
+	return apperror.FromDBOrNil(s.q.SetUserPayment(ctx, models.SetUserPaymentParams{PaymentQr: qr, PaymentNote: note, ID: userID}))
+}
+
+// TripPaymentDetails is how the trip's members like to be paid back, for anyone on the trip.
+func (s *UserService) TripPaymentDetails(ctx context.Context, tripID, userID uuid.UUID) ([]types.PaymentDetails, error) {
+	if _, _, err := requireViewer(ctx, s.q, tripID, userID); err != nil {
+		return nil, err
+	}
+	rows, err := s.q.TripPaymentDetails(ctx, tripID)
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	out := make([]types.PaymentDetails, len(rows))
+	for i, r := range rows {
+		out[i] = types.PaymentDetails{UserID: r.UserID, PaymentQR: r.PaymentQr, PaymentNote: r.PaymentNote}
+	}
+	return out, nil
 }

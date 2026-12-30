@@ -85,6 +85,24 @@ type PublicUser struct {
 	// Set only by GET /me.
 	IsModerator *bool        `json:"is_moderator,omitempty"`
 	Restriction *Restriction `json:"restriction,omitempty"`
+	// How they like to be paid back. Set only by GET /me; others see it per trip.
+	PaymentQR   *string `json:"payment_qr,omitempty"`
+	PaymentNote *string `json:"payment_note,omitempty"`
+	// When the account was made. Set only by GET /me.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+}
+
+// PaymentInput sets both payment fields; an empty or missing value clears that one.
+type PaymentInput struct {
+	PaymentQR   *string `json:"payment_qr"`
+	PaymentNote *string `json:"payment_note"`
+}
+
+// PaymentDetails is how one trip member likes to be paid back.
+type PaymentDetails struct {
+	UserID      uuid.UUID `json:"user_id"`
+	PaymentQR   *string   `json:"payment_qr,omitempty"`
+	PaymentNote *string   `json:"payment_note,omitempty"`
 }
 
 type AuthResponse struct {
@@ -122,7 +140,9 @@ type SetPublicInput struct {
 
 type CategoryBudget struct {
 	Category string `json:"category"`
-	Amount   int64  `json:"amount"`
+	Amount   int64  `json:"amount"` // as entered: per person when the trip's budget is per person
+	// The group figure: amount × budget_people.
+	EffectiveAmount int64 `json:"effective_amount"`
 }
 
 // TripResponse is a trip plus the fields every trip response carries: owner_name
@@ -133,6 +153,10 @@ type TripResponse struct {
 	OwnerName       string           `json:"owner_name"`
 	CategoryBudgets []CategoryBudget `json:"category_budgets"`
 	Headcount       *Headcount       `json:"headcount"`
+	// Who the group budget counts: headcount members (at least 1) when budget_per_person, else 1.
+	BudgetPeople int `json:"budget_people"`
+	// The group figure: budget_amount × budget_people. Null when there's no total.
+	EffectiveBudgetAmount *int64 `json:"effective_budget_amount"`
 }
 
 // Headcount is who's on a trip at a glance. Going, Maybe and Spots come from the
@@ -171,6 +195,8 @@ type CategoryBudgetInput struct {
 type BudgetInput struct {
 	BudgetAmount    *int64                `json:"budget_amount"`
 	CategoryBudgets []CategoryBudgetInput `json:"category_budgets"`
+	// The amounts are per person; the group figure follows who's on the trip. Absent = whole group.
+	BudgetPerPerson bool `json:"budget_per_person"`
 }
 
 type ActivityResponse struct {
@@ -219,6 +245,10 @@ type EntryInput struct {
 	Lat         *float64      `json:"lat"`
 	Lng         *float64      `json:"lng"`
 	Expense     *ExpenseInput `json:"expense"` // optional: create an expense linked to this entry in the same tx
+	// Part of the plan, not done yet. On update, planned and estimated_cost change only when
+	// planned is sent (then a missing estimated_cost clears it).
+	Planned       *bool  `json:"planned"`
+	EstimatedCost *int64 `json:"estimated_cost"` // minor units, > 0; only an estimate, never an expense
 }
 
 type PhotoInput struct {
@@ -245,6 +275,9 @@ type TransportInput struct {
 	StartLng       *float64   `json:"start_lng"`
 	DestinationLat *float64   `json:"destination_lat"`
 	DestinationLng *float64   `json:"destination_lng"`
+	// Part of the plan, not travelled yet: cost_amount is then only an estimate, and no expense can be
+	// attached. On update it changes only when sent.
+	Planned *bool `json:"planned"`
 	// Optional nested expense: created first, then the journey is saved with
 	// expense_id set to it (overriding any expense_id above), in one transaction.
 	Expense *ExpenseInput `json:"expense"`
@@ -691,6 +724,9 @@ type NotificationActor struct {
 type NotificationTrip struct {
 	ID    uuid.UUID `json:"id"`
 	Title string    `json:"title"`
+	// For wording reminders: the currency of `amount`, and when the trip starts.
+	Currency  string `json:"currency,omitempty"`
+	StartDate *Date  `json:"start_date,omitempty"`
 }
 
 type NotificationItem struct {
@@ -703,8 +739,12 @@ type NotificationItem struct {
 	// What it's about, to act on it in place: the settlement (settlement_pending,
 	// settlement_confirmed), the RSVP (rsvp_request) or the invitation (trip_invite).
 	SubjectID *uuid.UUID `json:"subject_id,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	Read      bool       `json:"read"`
+	// Money reminders (settle_reminder, pool_due): how much, in the trip currency's minor units.
+	Amount *int64 `json:"amount,omitempty"`
+	// budget_near / budget_over: the category ("" or absent for the whole trip's budget).
+	Detail    *string   `json:"detail,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Read      bool      `json:"read"`
 }
 
 type NotificationsResponse struct {
@@ -935,4 +975,90 @@ type ModAppeal struct {
 	Reason    *string     `json:"reason"`
 	Note      *string     `json:"note"`
 	History   []ModAction `json:"history"`
+}
+
+// ─── Web push ────────────────────────────────────────────────────────────────
+
+type PushKeyResponse struct {
+	Enabled   bool   `json:"enabled"`
+	PublicKey string `json:"public_key,omitempty"`
+}
+
+// PushSubscriptionInput is the browser's PushSubscription.toJSON(), as sent by the web app.
+type PushSubscriptionInput struct {
+	Endpoint string `json:"endpoint"`
+	Keys     struct {
+		P256dh string `json:"p256dh"`
+		Auth   string `json:"auth"`
+	} `json:"keys"`
+}
+
+type PushUnsubscribeInput struct {
+	Endpoint string `json:"endpoint"`
+}
+
+// ─── To-dos ─────────────────────────────────────────────────────────────────
+
+// TodoInput creates or edits a trip to-do. assignee_id must be the owner or an accepted member.
+type TodoInput struct {
+	Title      string     `json:"title"`
+	AssigneeID *uuid.UUID `json:"assignee_id"`
+	DueDate    *Date      `json:"due_date"`
+}
+
+type Todo struct {
+	ID        uuid.UUID  `json:"id"`
+	Title     string     `json:"title"`
+	Assignee  *ChatUser  `json:"assignee,omitempty"`
+	DueDate   *Date      `json:"due_date,omitempty"`
+	Done      bool       `json:"done"`
+	DoneAt    *time.Time `json:"done_at,omitempty"`
+	DoneBy    *uuid.UUID `json:"done_by,omitempty"`
+	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+// ─── Usage (moderators) ─────────────────────────────────────────────────────
+
+type UsageCount struct {
+	Event      string `json:"event"`
+	Total      int64  `json:"total"`
+	Last7Days  int64  `json:"last_7_days"`
+	Last30Days int64  `json:"last_30_days"`
+}
+
+// UsageStep: of the trips that had From, how many went on to have To.
+type UsageStep struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Count int64  `json:"count"`
+}
+
+type UsageReport struct {
+	Events []UsageCount `json:"events"`
+	Funnel []UsageStep  `json:"funnel"`
+}
+
+// ─── Phone-alert settings ───────────────────────────────────────────────────
+
+type MutedTrip struct {
+	ID    uuid.UUID `json:"id"`
+	Title string    `json:"title"`
+}
+
+// AlertSettings: notification types and trips whose phone alerts are off (in-app notifications stay).
+type AlertSettings struct {
+	MutedTypes []string    `json:"muted_types"`
+	MutedTrips []MutedTrip `json:"muted_trips"`
+}
+
+type TripMute struct {
+	Muted bool `json:"muted"`
+}
+
+// PublicNameSetting: whether the caller keeps their name off a trip's public page. Organiser is set for
+// the trip's owner, who is always shown.
+type PublicNameSetting struct {
+	Hidden    bool `json:"hidden"`
+	Organiser bool `json:"organiser,omitempty"`
 }

@@ -206,14 +206,18 @@ func resolveCurrency(trip models.Trip, override *string) string {
 }
 
 // validateEntryLink ensures an expense's optional entry_id points at a timeline
-// entry in the same trip, so expenses can't be stitched to another trip (422).
-func validateEntryLink(ctx context.Context, q *models.Queries, tripID uuid.UUID, entryID *uuid.UUID) error {
+// entry in the same trip, so expenses can't be stitched to another trip (422), and
+// isn't newly linked to a planned activity (current is the expense's existing link).
+func validateEntryLink(ctx context.Context, q *models.Queries, tripID uuid.UUID, entryID, current *uuid.UUID) error {
 	if entryID == nil {
 		return nil
 	}
 	e, err := q.GetEntry(ctx, *entryID)
 	if err != nil || e.TripID != tripID {
 		return apperror.UnprocessableEntity("entry_id does not belong to this trip")
+	}
+	if e.Planned && (current == nil || *current != *entryID) {
+		return errPlannedEntryCost
 	}
 	return nil
 }
@@ -348,7 +352,7 @@ func (s *ExpenseService) Create(ctx context.Context, tripID, userID uuid.UUID, i
 	defer tx.Rollback(ctx)
 	qtx := s.q.WithTx(tx)
 
-	if err := validateEntryLink(ctx, qtx, tripID, in.EntryID); err != nil {
+	if err := validateEntryLink(ctx, qtx, tripID, in.EntryID, nil); err != nil {
 		return nil, err
 	}
 	exp, err := s.insertWithinTx(ctx, qtx, tripID, userID, in, resolveCurrency(trip, in.Currency))
@@ -358,6 +362,7 @@ func (s *ExpenseService) Create(ctx context.Context, tripID, userID uuid.UUID, i
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.Internal("could not save expense")
 	}
+	afterExpenseSaved(ctx, s.q, tripID, userID)
 	return s.buildResponse(ctx, exp)
 }
 
@@ -441,7 +446,7 @@ func (s *ExpenseService) Update(ctx context.Context, tripID, expenseID, userID u
 	qtx := s.q.WithTx(tx)
 
 	currency := resolveCurrency(trip, in.Currency)
-	if err := validateEntryLink(ctx, qtx, tripID, in.EntryID); err != nil {
+	if err := validateEntryLink(ctx, qtx, tripID, in.EntryID, e.EntryID); err != nil {
 		return nil, err
 	}
 	if err := validateCurrencyFields(in, currency); err != nil {
@@ -499,6 +504,7 @@ func (s *ExpenseService) Update(ctx context.Context, tripID, expenseID, userID u
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.Internal("could not update expense")
 	}
+	afterExpenseSaved(ctx, s.q, tripID, userID)
 	updated, err := s.q.GetExpense(ctx, expenseID)
 	if err != nil {
 		return nil, apperror.FromDB(err)

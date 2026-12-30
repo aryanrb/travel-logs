@@ -6,6 +6,7 @@ package models
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -25,6 +26,13 @@ type Querier interface {
 	ChatHasBefore(ctx context.Context, arg ChatHasBeforeParams) (bool, error)
 	// Others' messages since you last read; joined/left lines don't count.
 	ChatUnread(ctx context.Context, arg ChatUnreadParams) (int32, error)
+	ClaimBudgetAlert(ctx context.Context, arg ClaimBudgetAlertParams) (int64, error)
+	ClaimPoolDueReminder(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Records a settle-up reminder if one is due: none yet, or fewer than max_sent and the last is old enough.
+	// 1 row means the caller should send it; 0 means not now.
+	ClaimSettleReminder(ctx context.Context, arg ClaimSettleReminderParams) (int64, error)
+	ClaimTodoDueReminder(ctx context.Context, id uuid.UUID) (int64, error)
+	ClaimTripStartReminder(ctx context.Context, id uuid.UUID) (int64, error)
 	ClosePendingAppeals(ctx context.Context, arg ClosePendingAppealsParams) error
 	ConfirmSettlement(ctx context.Context, id uuid.UUID) error
 	CountFollowers(ctx context.Context, userID uuid.UUID) (int32, error)
@@ -50,19 +58,25 @@ type Querier interface {
 	DeleteExpense(ctx context.Context, id uuid.UUID) error
 	DeleteFollowsBothWays(ctx context.Context, arg DeleteFollowsBothWaysParams) error
 	DeleteFriendshipPair(ctx context.Context, arg DeleteFriendshipPairParams) error
+	DeleteMutedTypes(ctx context.Context, userID uuid.UUID) error
 	DeleteParticipant(ctx context.Context, id uuid.UUID) error
 	DeletePhoto(ctx context.Context, id uuid.UUID) error
 	DeletePool(ctx context.Context, tripID uuid.UUID) error
+	DeletePushSubscription(ctx context.Context, arg DeletePushSubscriptionParams) error
+	// The push service says the browser has gone away.
+	DeletePushSubscriptionByEndpoint(ctx context.Context, endpoint string) error
 	DeleteRSVP(ctx context.Context, id uuid.UUID) error
 	// A repayment between the two accounts becomes one to themselves, which changes no balance.
 	DeleteSelfSettlements(ctx context.Context, arg DeleteSelfSettlementsParams) (int64, error)
 	DeleteSettlement(ctx context.Context, id uuid.UUID) error
 	DeleteSharesForExpense(ctx context.Context, expenseID uuid.UUID) error
 	DeleteSharesSharedByBoth(ctx context.Context, arg DeleteSharesSharedByBothParams) error
+	DeleteTodo(ctx context.Context, id uuid.UUID) error
 	DeleteTransport(ctx context.Context, id uuid.UUID) error
 	DeleteTrip(ctx context.Context, id uuid.UUID) error
 	DidBlock(ctx context.Context, arg DidBlockParams) (bool, error)
 	EarliestWaitlisted(ctx context.Context, tripID uuid.UUID) (Rsvp, error)
+	EntryHasExpenses(ctx context.Context, entryID *uuid.UUID) (bool, error)
 	// ─── Follows ──────────────────────────────────────────────────────────────────
 	Follow(ctx context.Context, arg FollowParams) error
 	FollowedIDs(ctx context.Context, followerID uuid.UUID) ([]uuid.UUID, error)
@@ -76,8 +90,11 @@ type Querier interface {
 	// ─── Friendships ──────────────────────────────────────────────────────────────
 	// The row between two users in either direction, if any.
 	GetFriendshipPair(ctx context.Context, arg GetFriendshipPairParams) (Friendship, error)
+	GetHideOnPublic(ctx context.Context, arg GetHideOnPublicParams) (bool, error)
 	GetInviteLinkByToken(ctx context.Context, token string) (InviteLink, error)
 	GetInviteLinkByTrip(ctx context.Context, tripID uuid.UUID) (InviteLink, error)
+	// One notification with the names a push needs to say what happened.
+	GetNotificationForPush(ctx context.Context, id uuid.UUID) (GetNotificationForPushRow, error)
 	GetParticipant(ctx context.Context, id uuid.UUID) (TripParticipant, error)
 	GetParticipantByToken(ctx context.Context, inviteToken *string) (TripParticipant, error)
 	GetParticipantByTripUser(ctx context.Context, arg GetParticipantByTripUserParams) (TripParticipant, error)
@@ -90,6 +107,7 @@ type Querier interface {
 	GetRSVPByTripUser(ctx context.Context, arg GetRSVPByTripUserParams) (Rsvp, error)
 	GetReport(ctx context.Context, id uuid.UUID) (Report, error)
 	GetSettlement(ctx context.Context, id uuid.UUID) (Settlement, error)
+	GetTodo(ctx context.Context, arg GetTodoParams) (TripTodo, error)
 	GetTransport(ctx context.Context, id uuid.UUID) (Transportation, error)
 	GetTrip(ctx context.Context, id uuid.UUID) (Trip, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
@@ -114,6 +132,7 @@ type Querier interface {
 	InsertExpense(ctx context.Context, arg InsertExpenseParams) (Expense, error)
 	InsertFriendRequest(ctx context.Context, arg InsertFriendRequestParams) error
 	InsertModerationAction(ctx context.Context, arg InsertModerationActionParams) error
+	InsertMutedType(ctx context.Context, arg InsertMutedTypeParams) error
 	InsertNotification(ctx context.Context, arg InsertNotificationParams) (Notification, error)
 	InsertParticipant(ctx context.Context, arg InsertParticipantParams) (TripParticipant, error)
 	InsertPhoto(ctx context.Context, arg InsertPhotoParams) (Photo, error)
@@ -122,6 +141,7 @@ type Querier interface {
 	InsertSettlement(ctx context.Context, arg InsertSettlementParams) (Settlement, error)
 	// ─── Shares ───────────────────────────────────────────────────────────────
 	InsertShare(ctx context.Context, arg InsertShareParams) error
+	InsertTodo(ctx context.Context, arg InsertTodoParams) (TripTodo, error)
 	InsertTransport(ctx context.Context, arg InsertTransportParams) (Transportation, error)
 	InsertTrip(ctx context.Context, arg InsertTripParams) (Trip, error)
 	InsertUser(ctx context.Context, arg InsertUserParams) (User, error)
@@ -132,6 +152,9 @@ type Querier interface {
 	IsFollowing(ctx context.Context, arg IsFollowingParams) (bool, error)
 	IsLiked(ctx context.Context, arg IsLikedParams) (bool, error)
 	IsSaved(ctx context.Context, arg IsSavedParams) (bool, error)
+	// The owner or an accepted participant with an account: who a to-do can be given to.
+	IsTripMember(ctx context.Context, arg IsTripMemberParams) (bool, error)
+	IsTripMuted(ctx context.Context, arg IsTripMutedParams) (bool, error)
 	LatestAppealSince(ctx context.Context, arg LatestAppealSinceParams) (Appeal, error)
 	Like(ctx context.Context, arg LikeParams) error
 	LikedTripIDsFor(ctx context.Context, arg LikedTripIDsForParams) ([]uuid.UUID, error)
@@ -160,6 +183,8 @@ type Querier interface {
 	ListLatestPublicComments(ctx context.Context, arg ListLatestPublicCommentsParams) ([]ListLatestPublicCommentsRow, error)
 	ListLatestPublicTrips(ctx context.Context, arg ListLatestPublicTripsParams) ([]ListLatestPublicTripsRow, error)
 	ListModerationActions(ctx context.Context, userID uuid.UUID) ([]ModerationAction, error)
+	ListMutedTrips(ctx context.Context, userID uuid.UUID) ([]ListMutedTripsRow, error)
+	ListMutedTypes(ctx context.Context, userID uuid.UUID) ([]string, error)
 	// Pending invitations addressed to this user, by account or by their email.
 	ListMyInvites(ctx context.Context, arg ListMyInvitesParams) ([]ListMyInvitesRow, error)
 	// Newest first, keyset-paged on the optional `before` cursor.
@@ -182,6 +207,7 @@ type Querier interface {
 	// ponytail: returns the whole public set (frontend loads all today); add a SQL
 	// keyset page here if the public corpus ever gets large.
 	ListPublicTripsForExplore(ctx context.Context, arg ListPublicTripsForExploreParams) ([]ListPublicTripsForExploreRow, error)
+	ListPushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscription, error)
 	ListRSVPs(ctx context.Context, tripID uuid.UUID) ([]ListRSVPsRow, error)
 	ListReports(ctx context.Context, arg ListReportsParams) ([]Report, error)
 	// Same row shape as ListPublicTrips, newest-saved first, public trips only.
@@ -192,6 +218,8 @@ type Querier interface {
 	// Like ListTripShares but keeps expense_id, so the expense list can carry each
 	// row's shares without a per-expense query.
 	ListSharesForTrip(ctx context.Context, tripID uuid.UUID) ([]ListSharesForTripRow, error)
+	// Open items first (soonest due, then oldest), then done ones (most recently done first).
+	ListTodos(ctx context.Context, tripID uuid.UUID) ([]ListTodosRow, error)
 	ListTransport(ctx context.Context, tripID uuid.UUID) ([]Transportation, error)
 	ListTripPhotos(ctx context.Context, tripID uuid.UUID) ([]Photo, error)
 	ListTripShares(ctx context.Context, tripID uuid.UUID) ([]ListTripSharesRow, error)
@@ -205,6 +233,7 @@ type Querier interface {
 	MoveSettlementsFrom(ctx context.Context, arg MoveSettlementsFromParams) error
 	MoveSettlementsTo(ctx context.Context, arg MoveSettlementsToParams) error
 	MoveShares(ctx context.Context, arg MoveSharesParams) error
+	MuteTrip(ctx context.Context, arg MuteTripParams) error
 	// Sum of completed contributions into the pool.
 	PoolCollected(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Everyone asked to pay into the pool: accepted members who share costs, the
@@ -213,10 +242,15 @@ type Querier interface {
 	PoolPayers(ctx context.Context, tripID uuid.UUID) ([]PoolPayersRow, error)
 	// Sum of expenses paid from the pool.
 	PoolSpent(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Pools due tomorrow that haven't had a reminder for that due date.
+	PoolsDue(ctx context.Context, tomorrow time.Time) ([]PoolsDueRow, error)
 	PublicCategoryBreakdown(ctx context.Context, tripID uuid.UUID) ([]PublicCategoryBreakdownRow, error)
 	PublicTotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
+	// Whether this person has muted phone alerts of this type, or for this trip.
+	PushMuted(ctx context.Context, arg PushMutedParams) (bool, error)
 	// Going includes the owner unless they're only organising.
 	RSVPCounts(ctx context.Context, tripID uuid.UUID) (RSVPCountsRow, error)
+	RecordUsage(ctx context.Context, arg RecordUsageParams) error
 	ReplaceExpensePayer(ctx context.Context, arg ReplaceExpensePayerParams) error
 	ResetInviteLinkToken(ctx context.Context, arg ResetInviteLinkTokenParams) (InviteLink, error)
 	// Revokes a user's access to a trip (RSVP changed away from Going / reply removed).
@@ -227,23 +261,37 @@ type Querier interface {
 	// wildcards in what was typed already escaped), or exactly @email. Never returns
 	// the email itself. Leaves out the searcher and anyone blocked either way.
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
+	SetHideOnPublic(ctx context.Context, arg SetHideOnPublicParams) (int64, error)
 	SetOwnerGoing(ctx context.Context, arg SetOwnerGoingParams) error
 	SetParticipantStatus(ctx context.Context, arg SetParticipantStatusParams) error
 	SetPoolPaymentQR(ctx context.Context, arg SetPoolPaymentQRParams) error
 	SetPoolReminded(ctx context.Context, tripID uuid.UUID) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetReportStatus(ctx context.Context, arg SetReportStatusParams) (int64, error)
+	SetTodoDone(ctx context.Context, arg SetTodoDoneParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error
+	SetUserPayment(ctx context.Context, arg SetUserPaymentParams) error
 	SetUserRestriction(ctx context.Context, arg SetUserRestrictionParams) error
 	// The trip_messages_take_seq trigger gives it a new seq, so open chats' polls drop it.
 	SoftDeleteChatMessage(ctx context.Context, id uuid.UUID) error
+	// Open to-dos given to someone, due tomorrow, not yet reminded for that date, on unarchived trips.
+	TodosDue(ctx context.Context, tomorrow time.Time) ([]TodosDueRow, error)
 	TotalExpenses(ctx context.Context, tripID uuid.UUID) (int64, error)
 	TransportBreakdown(ctx context.Context, tripID uuid.UUID) ([]TransportBreakdownRow, error)
+	// Everyone going: accepted members of any role, and the owner unless only organising.
+	TripGoers(ctx context.Context, tripID uuid.UUID) ([]uuid.UUID, error)
+	// Payment details of the trip's owner and accepted members who set any.
+	TripPaymentDetails(ctx context.Context, tripID uuid.UUID) ([]TripPaymentDetailsRow, error)
+	// Trips starting today or tomorrow that haven't had a reminder for that start date.
+	TripsStarting(ctx context.Context, arg TripsStartingParams) ([]TripsStartingRow, error)
+	// Trips that ended before today but not long ago (so old trips aren't nagged about), and aren't archived.
+	TripsToSettle(ctx context.Context, arg TripsToSettleParams) ([]TripsToSettleRow, error)
 	UnarchiveTrip(ctx context.Context, id uuid.UUID) error
 	Unblock(ctx context.Context, arg UnblockParams) error
 	Unfollow(ctx context.Context, arg UnfollowParams) error
 	Unlike(ctx context.Context, arg UnlikeParams) error
+	UnmuteTrip(ctx context.Context, arg UnmuteTripParams) error
 	UnpublishTrip(ctx context.Context, id uuid.UUID) error
 	UnsaveTrip(ctx context.Context, arg UnsaveTripParams) error
 	UpdateComment(ctx context.Context, arg UpdateCommentParams) (Comment, error)
@@ -251,6 +299,7 @@ type Querier interface {
 	UpdateEntry(ctx context.Context, arg UpdateEntryParams) error
 	UpdateExpense(ctx context.Context, arg UpdateExpenseParams) error
 	UpdateParticipantRole(ctx context.Context, arg UpdateParticipantRoleParams) error
+	UpdateTodo(ctx context.Context, arg UpdateTodoParams) error
 	UpdateTransport(ctx context.Context, arg UpdateTransportParams) error
 	UpdateTrip(ctx context.Context, arg UpdateTripParams) error
 	UpdateTripStartCoords(ctx context.Context, arg UpdateTripStartCoordsParams) error
@@ -268,11 +317,15 @@ type Querier interface {
 	// insert (keeps the current token on update; use ResetInviteLinkToken to rotate).
 	UpsertInviteLink(ctx context.Context, arg UpsertInviteLinkParams) (InviteLink, error)
 	UpsertPool(ctx context.Context, arg UpsertPoolParams) (TripPool, error)
+	UpsertPushSubscription(ctx context.Context, arg UpsertPushSubscriptionParams) error
 	// invited_by is kept once set: whoever first brought someone keeps the credit.
 	UpsertRSVP(ctx context.Context, arg UpsertRSVPParams) (Rsvp, error)
 	// RSVP Going/Maybe grants accepted access with the given role, creating or
 	// reactivating the (trip, user) participant row.
 	UpsertRSVPParticipant(ctx context.Context, arg UpsertRSVPParticipantParams) error
+	UsageCounts(ctx context.Context) ([]UsageCountsRow, error)
+	// Of the trips that had `first_event`, how many went on to have `then_event`.
+	UsageFollowedBy(ctx context.Context, arg UsageFollowedByParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -62,6 +62,17 @@ func (q *Queries) DeleteSharesForExpense(ctx context.Context, expenseID uuid.UUI
 	return err
 }
 
+const entryHasExpenses = `-- name: EntryHasExpenses :one
+SELECT EXISTS (SELECT 1 FROM expenses WHERE entry_id = $1)::boolean AS has
+`
+
+func (q *Queries) EntryHasExpenses(ctx context.Context, entryID *uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, entryHasExpenses, entryID)
+	var has bool
+	err := row.Scan(&has)
+	return has, err
+}
+
 const getExpense = `-- name: GetExpense :one
 SELECT id, trip_id, title, amount, currency, category, expense_date, paid_by_user_id, paid_by_external_id, recorded_by, split_method, notes, receipt_url, created_at, updated_at, hide_from_public, entry_id, original_currency, original_amount, exchange_rate, from_pool, last_modified_by FROM expenses WHERE id = $1
 `

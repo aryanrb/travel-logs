@@ -45,7 +45,7 @@ func (q *Queries) DeleteTrip(ctx context.Context, id uuid.UUID) error {
 }
 
 const getTrip = `-- name: GetTrip :one
-SELECT id, owner_id, title, cover_image, description, start_date, end_date, start_location, trip_type, currency, is_public, archived_at, created_at, updated_at, show_costs_public, budget_amount, start_lat, start_lng, owner_going FROM trips WHERE id = $1
+SELECT id, owner_id, title, cover_image, description, start_date, end_date, start_location, trip_type, currency, is_public, archived_at, created_at, updated_at, show_costs_public, budget_amount, start_lat, start_lng, owner_going, start_reminded_for, budget_per_person FROM trips WHERE id = $1
 `
 
 func (q *Queries) GetTrip(ctx context.Context, id uuid.UUID) (Trip, error) {
@@ -71,6 +71,8 @@ func (q *Queries) GetTrip(ctx context.Context, id uuid.UUID) (Trip, error) {
 		&i.StartLat,
 		&i.StartLng,
 		&i.OwnerGoing,
+		&i.StartRemindedFor,
+		&i.BudgetPerPerson,
 	)
 	return i, err
 }
@@ -120,7 +122,7 @@ INSERT INTO trips (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11
 )
-RETURNING id, owner_id, title, cover_image, description, start_date, end_date, start_location, trip_type, currency, is_public, archived_at, created_at, updated_at, show_costs_public, budget_amount, start_lat, start_lng, owner_going
+RETURNING id, owner_id, title, cover_image, description, start_date, end_date, start_location, trip_type, currency, is_public, archived_at, created_at, updated_at, show_costs_public, budget_amount, start_lat, start_lng, owner_going, start_reminded_for, budget_per_person
 `
 
 type InsertTripParams struct {
@@ -172,6 +174,8 @@ func (q *Queries) InsertTrip(ctx context.Context, arg InsertTripParams) (Trip, e
 		&i.StartLat,
 		&i.StartLng,
 		&i.OwnerGoing,
+		&i.StartRemindedFor,
+		&i.BudgetPerPerson,
 	)
 	return i, err
 }
@@ -209,7 +213,7 @@ func (q *Queries) ListDestinations(ctx context.Context, tripID uuid.UUID) ([]Tri
 }
 
 const listOwnedTrips = `-- name: ListOwnedTrips :many
-SELECT id, owner_id, title, cover_image, description, start_date, end_date, start_location, trip_type, currency, is_public, archived_at, created_at, updated_at, show_costs_public, budget_amount, start_lat, start_lng, owner_going FROM trips
+SELECT id, owner_id, title, cover_image, description, start_date, end_date, start_location, trip_type, currency, is_public, archived_at, created_at, updated_at, show_costs_public, budget_amount, start_lat, start_lng, owner_going, start_reminded_for, budget_per_person FROM trips
 WHERE owner_id = $1
 ORDER BY created_at DESC
 `
@@ -243,6 +247,8 @@ func (q *Queries) ListOwnedTrips(ctx context.Context, ownerID uuid.UUID) ([]Trip
 			&i.StartLat,
 			&i.StartLng,
 			&i.OwnerGoing,
+			&i.StartRemindedFor,
+			&i.BudgetPerPerson,
 		); err != nil {
 			return nil, err
 		}
@@ -255,7 +261,7 @@ func (q *Queries) ListOwnedTrips(ctx context.Context, ownerID uuid.UUID) ([]Trip
 }
 
 const listSharedTrips = `-- name: ListSharedTrips :many
-SELECT trips.id, trips.owner_id, trips.title, trips.cover_image, trips.description, trips.start_date, trips.end_date, trips.start_location, trips.trip_type, trips.currency, trips.is_public, trips.archived_at, trips.created_at, trips.updated_at, trips.show_costs_public, trips.budget_amount, trips.start_lat, trips.start_lng, trips.owner_going, p.role
+SELECT trips.id, trips.owner_id, trips.title, trips.cover_image, trips.description, trips.start_date, trips.end_date, trips.start_location, trips.trip_type, trips.currency, trips.is_public, trips.archived_at, trips.created_at, trips.updated_at, trips.show_costs_public, trips.budget_amount, trips.start_lat, trips.start_lng, trips.owner_going, trips.start_reminded_for, trips.budget_per_person, p.role
 FROM trips
 JOIN trip_participants p ON p.trip_id = trips.id
 WHERE p.user_id = $1 AND p.status = 'accepted' AND trips.owner_id <> $1
@@ -296,6 +302,8 @@ func (q *Queries) ListSharedTrips(ctx context.Context, userID *uuid.UUID) ([]Lis
 			&i.Trip.StartLat,
 			&i.Trip.StartLng,
 			&i.Trip.OwnerGoing,
+			&i.Trip.StartRemindedFor,
+			&i.Trip.BudgetPerPerson,
 			&i.Role,
 		); err != nil {
 			return nil, err
@@ -323,16 +331,17 @@ func (q *Queries) SetOwnerGoing(ctx context.Context, arg SetOwnerGoingParams) er
 }
 
 const setTripBudget = `-- name: SetTripBudget :exec
-UPDATE trips SET budget_amount = $1, updated_at = now() WHERE id = $2
+UPDATE trips SET budget_amount = $1, budget_per_person = $2, updated_at = now() WHERE id = $3
 `
 
 type SetTripBudgetParams struct {
-	BudgetAmount *int64    `db:"budget_amount" json:"budget_amount"`
-	ID           uuid.UUID `db:"id" json:"id"`
+	BudgetAmount    *int64    `db:"budget_amount" json:"budget_amount"`
+	BudgetPerPerson bool      `db:"budget_per_person" json:"budget_per_person"`
+	ID              uuid.UUID `db:"id" json:"id"`
 }
 
 func (q *Queries) SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error {
-	_, err := q.db.Exec(ctx, setTripBudget, arg.BudgetAmount, arg.ID)
+	_, err := q.db.Exec(ctx, setTripBudget, arg.BudgetAmount, arg.BudgetPerPerson, arg.ID)
 	return err
 }
 

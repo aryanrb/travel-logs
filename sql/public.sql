@@ -47,7 +47,7 @@ WHERE t.id = @id AND t.is_public = true AND u.account_status = 'active';
 -- Owner is prepended in Go; this returns accepted collaborators only (no
 -- viewers, no external payers, no emails or ids). Skips a participant row the
 -- owner may have from before owners were kept out of participants.
-SELECT u.name, p.role
+SELECT u.name, p.role, p.hide_on_public
 FROM trip_participants p
 JOIN users u ON u.id = p.user_id
 JOIN trips t ON t.id = p.trip_id
@@ -64,3 +64,10 @@ SELECT COALESCE(category, 'uncategorized') AS category, SUM(amount)::bigint AS t
 FROM expenses
 WHERE trip_id = @trip_id AND hide_from_public = false
 GROUP BY category;
+
+-- name: SetHideOnPublic :execrows
+UPDATE trip_participants SET hide_on_public = @hidden
+WHERE trip_id = @trip_id AND user_id = @user_id AND status = 'accepted';
+
+-- name: GetHideOnPublic :one
+SELECT hide_on_public FROM trip_participants WHERE trip_id = @trip_id AND user_id = @user_id AND status = 'accepted';

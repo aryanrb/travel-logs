@@ -11,8 +11,24 @@ import (
 	"github.com/google/uuid"
 )
 
+const getHideOnPublic = `-- name: GetHideOnPublic :one
+SELECT hide_on_public FROM trip_participants WHERE trip_id = $1 AND user_id = $2 AND status = 'accepted'
+`
+
+type GetHideOnPublicParams struct {
+	TripID uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) GetHideOnPublic(ctx context.Context, arg GetHideOnPublicParams) (bool, error) {
+	row := q.db.QueryRow(ctx, getHideOnPublic, arg.TripID, arg.UserID)
+	var hide_on_public bool
+	err := row.Scan(&hide_on_public)
+	return hide_on_public, err
+}
+
 const getPublicTrip = `-- name: GetPublicTrip :one
-SELECT t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, u.name AS owner_name
+SELECT t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for, t.budget_per_person, u.name AS owner_name
 FROM trips t
 JOIN users u ON u.id = t.owner_id
 WHERE t.id = $1 AND t.is_public = true AND u.account_status = 'active'
@@ -48,13 +64,15 @@ func (q *Queries) GetPublicTrip(ctx context.Context, id uuid.UUID) (GetPublicTri
 		&i.Trip.StartLat,
 		&i.Trip.StartLng,
 		&i.Trip.OwnerGoing,
+		&i.Trip.StartRemindedFor,
+		&i.Trip.BudgetPerPerson,
 		&i.OwnerName,
 	)
 	return i, err
 }
 
 const listPublicPeople = `-- name: ListPublicPeople :many
-SELECT u.name, p.role
+SELECT u.name, p.role, p.hide_on_public
 FROM trip_participants p
 JOIN users u ON u.id = p.user_id
 JOIN trips t ON t.id = p.trip_id
@@ -64,8 +82,9 @@ ORDER BY u.name
 `
 
 type ListPublicPeopleRow struct {
-	Name string `db:"name" json:"name"`
-	Role string `db:"role" json:"role"`
+	Name         string `db:"name" json:"name"`
+	Role         string `db:"role" json:"role"`
+	HideOnPublic bool   `db:"hide_on_public" json:"hide_on_public"`
 }
 
 // Owner is prepended in Go; this returns accepted collaborators only (no
@@ -80,7 +99,7 @@ func (q *Queries) ListPublicPeople(ctx context.Context, tripID uuid.UUID) ([]Lis
 	items := []ListPublicPeopleRow{}
 	for rows.Next() {
 		var i ListPublicPeopleRow
-		if err := rows.Scan(&i.Name, &i.Role); err != nil {
+		if err := rows.Scan(&i.Name, &i.Role, &i.HideOnPublic); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -93,7 +112,7 @@ func (q *Queries) ListPublicPeople(ctx context.Context, tripID uuid.UUID) ([]Lis
 
 const listPublicTripsForExplore = `-- name: ListPublicTripsForExplore :many
 SELECT
-    t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going,
+    t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for, t.budget_per_person,
     u.name AS owner_name,
     COALESCE(array_agg(DISTINCT d.name) FILTER (WHERE d.name IS NOT NULL), '{}')::text[] AS destination_names,
     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.trip_id = t.id AND e.hide_from_public = false), 0)::bigint AS total_spent,
@@ -174,6 +193,8 @@ func (q *Queries) ListPublicTripsForExplore(ctx context.Context, arg ListPublicT
 			&i.Trip.StartLat,
 			&i.Trip.StartLng,
 			&i.Trip.OwnerGoing,
+			&i.Trip.StartRemindedFor,
+			&i.Trip.BudgetPerPerson,
 			&i.OwnerName,
 			&i.DestinationNames,
 			&i.TotalSpent,
@@ -234,4 +255,23 @@ func (q *Queries) PublicTotalExpenses(ctx context.Context, tripID uuid.UUID) (in
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const setHideOnPublic = `-- name: SetHideOnPublic :execrows
+UPDATE trip_participants SET hide_on_public = $1
+WHERE trip_id = $2 AND user_id = $3 AND status = 'accepted'
+`
+
+type SetHideOnPublicParams struct {
+	Hidden bool       `db:"hidden" json:"hidden"`
+	TripID uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) SetHideOnPublic(ctx context.Context, arg SetHideOnPublicParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setHideOnPublic, arg.Hidden, arg.TripID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

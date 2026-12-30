@@ -22,7 +22,7 @@ func (q *Queries) DeleteEntry(ctx context.Context, id uuid.UUID) error {
 }
 
 const getEntry = `-- name: GetEntry :one
-SELECT id, trip_id, title, description, entry_date, entry_time, location, created_by, last_modified_by, created_at, updated_at, lat, lng FROM timeline_entries WHERE id = $1
+SELECT id, trip_id, title, description, entry_date, entry_time, location, created_by, last_modified_by, created_at, updated_at, lat, lng, planned, estimated_cost FROM timeline_entries WHERE id = $1
 `
 
 func (q *Queries) GetEntry(ctx context.Context, id uuid.UUID) (TimelineEntry, error) {
@@ -42,29 +42,35 @@ func (q *Queries) GetEntry(ctx context.Context, id uuid.UUID) (TimelineEntry, er
 		&i.UpdatedAt,
 		&i.Lat,
 		&i.Lng,
+		&i.Planned,
+		&i.EstimatedCost,
 	)
 	return i, err
 }
 
 const insertEntry = `-- name: InsertEntry :one
 INSERT INTO timeline_entries (
-    trip_id, title, description, entry_date, entry_time, location, lat, lng, created_by, last_modified_by
+    trip_id, title, description, entry_date, entry_time, location, lat, lng, created_by, last_modified_by,
+    planned, estimated_cost
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $9
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $9,
+    $10, $11
 )
-RETURNING id, trip_id, title, description, entry_date, entry_time, location, created_by, last_modified_by, created_at, updated_at, lat, lng
+RETURNING id, trip_id, title, description, entry_date, entry_time, location, created_by, last_modified_by, created_at, updated_at, lat, lng, planned, estimated_cost
 `
 
 type InsertEntryParams struct {
-	TripID      uuid.UUID `db:"trip_id" json:"trip_id"`
-	Title       string    `db:"title" json:"title"`
-	Description *string   `db:"description" json:"description"`
-	EntryDate   time.Time `db:"entry_date" json:"entry_date"`
-	EntryTime   *string   `db:"entry_time" json:"entry_time"`
-	Location    *string   `db:"location" json:"location"`
-	Lat         *float64  `db:"lat" json:"lat"`
-	Lng         *float64  `db:"lng" json:"lng"`
-	CreatedBy   uuid.UUID `db:"created_by" json:"created_by"`
+	TripID        uuid.UUID `db:"trip_id" json:"trip_id"`
+	Title         string    `db:"title" json:"title"`
+	Description   *string   `db:"description" json:"description"`
+	EntryDate     time.Time `db:"entry_date" json:"entry_date"`
+	EntryTime     *string   `db:"entry_time" json:"entry_time"`
+	Location      *string   `db:"location" json:"location"`
+	Lat           *float64  `db:"lat" json:"lat"`
+	Lng           *float64  `db:"lng" json:"lng"`
+	CreatedBy     uuid.UUID `db:"created_by" json:"created_by"`
+	Planned       bool      `db:"planned" json:"planned"`
+	EstimatedCost *int64    `db:"estimated_cost" json:"estimated_cost"`
 }
 
 func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (TimelineEntry, error) {
@@ -78,6 +84,8 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (Timel
 		arg.Lat,
 		arg.Lng,
 		arg.CreatedBy,
+		arg.Planned,
+		arg.EstimatedCost,
 	)
 	var i TimelineEntry
 	err := row.Scan(
@@ -94,12 +102,14 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) (Timel
 		&i.UpdatedAt,
 		&i.Lat,
 		&i.Lng,
+		&i.Planned,
+		&i.EstimatedCost,
 	)
 	return i, err
 }
 
 const listEntries = `-- name: ListEntries :many
-SELECT id, trip_id, title, description, entry_date, entry_time, location, created_by, last_modified_by, created_at, updated_at, lat, lng FROM timeline_entries
+SELECT id, trip_id, title, description, entry_date, entry_time, location, created_by, last_modified_by, created_at, updated_at, lat, lng, planned, estimated_cost FROM timeline_entries
 WHERE trip_id = $1
 ORDER BY entry_date, entry_time NULLS FIRST, created_at
 `
@@ -127,6 +137,8 @@ func (q *Queries) ListEntries(ctx context.Context, tripID uuid.UUID) ([]Timeline
 			&i.UpdatedAt,
 			&i.Lat,
 			&i.Lng,
+			&i.Planned,
+			&i.EstimatedCost,
 		); err != nil {
 			return nil, err
 		}
@@ -148,8 +160,11 @@ UPDATE timeline_entries SET
     lat = $6,
     lng = $7,
     last_modified_by = $8,
+    -- Plan fields change only when sent together (older clients don't send them).
+    planned = CASE WHEN $9::boolean THEN $10::boolean ELSE planned END,
+    estimated_cost = CASE WHEN $9::boolean THEN $11::bigint ELSE estimated_cost END,
     updated_at = now()
-WHERE id = $9
+WHERE id = $12
 `
 
 type UpdateEntryParams struct {
@@ -161,6 +176,9 @@ type UpdateEntryParams struct {
 	Lat            *float64   `db:"lat" json:"lat"`
 	Lng            *float64   `db:"lng" json:"lng"`
 	LastModifiedBy *uuid.UUID `db:"last_modified_by" json:"last_modified_by"`
+	SetPlan        bool       `db:"set_plan" json:"set_plan"`
+	Planned        bool       `db:"planned" json:"planned"`
+	EstimatedCost  *int64     `db:"estimated_cost" json:"estimated_cost"`
 	ID             uuid.UUID  `db:"id" json:"id"`
 }
 
@@ -174,6 +192,9 @@ func (q *Queries) UpdateEntry(ctx context.Context, arg UpdateEntryParams) error 
 		arg.Lat,
 		arg.Lng,
 		arg.LastModifiedBy,
+		arg.SetPlan,
+		arg.Planned,
+		arg.EstimatedCost,
 		arg.ID,
 	)
 	return err

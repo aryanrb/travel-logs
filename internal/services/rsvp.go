@@ -50,11 +50,15 @@ func pastDate(d *time.Time) bool {
 }
 
 // plannedCostPerPerson is the per-person figure shown on the join page: the pool's
-// per_person when the trip has a pool, else budget_amount ÷ max(1, going). nil when
+// per_person when the trip has a pool, else a per-person budget as entered, else budget_amount ÷ max(1, going). nil when
 // neither is set.
 func plannedCostPerPerson(ctx context.Context, q *models.Queries, trip models.Trip, going int) *int64 {
 	if p := poolPerPerson(ctx, q, trip.ID); p != nil {
 		return p
+	}
+	if trip.BudgetAmount != nil && trip.BudgetPerPerson {
+		v := *trip.BudgetAmount // already per person
+		return &v
 	}
 	if trip.BudgetAmount != nil {
 		denom := int64(going)

@@ -31,13 +31,25 @@ func currencyOr(c *string) string {
 	return "USD"
 }
 
-// budgetCategories is the fixed set a category budget may target. Expense
-// categories are free-form; budgets are constrained so a budget always maps to a
-// recognisable category.
+// budgetCategories is the fixed set a category budget may target: the same names expenses are filed
+// under, so a budget's spending is simply the total of its category.
 var budgetCategories = map[string]bool{
-	"food": true, "transport": true, "accommodation": true, "activities": true,
+	"food": true, "transportation": true, "accommodation": true, "activities": true,
 	"shopping": true, "groceries": true, "entertainment": true, "health": true,
-	"fees": true, "other": true,
+	"tickets": true, "miscellaneous": true,
+}
+
+// legacyBudgetCategory: names budgets used before migration 029. Still accepted from older app
+// versions and stored under the new name.
+var legacyBudgetCategory = map[string]string{"transport": "transportation", "fees": "tickets", "other": "miscellaneous"}
+
+// budgetCategoryName normalises a category budget's name as sent by a client.
+func budgetCategoryName(raw string) string {
+	cat := strings.ToLower(strings.TrimSpace(raw))
+	if c, ok := legacyBudgetCategory[cat]; ok {
+		return c
+	}
+	return cat
 }
 
 func toCategoryBudgets(rows []models.TripCategoryBudget) []types.CategoryBudget {
@@ -63,7 +75,7 @@ func (s *TripService) tripResponse(ctx context.Context, trip models.Trip) (*type
 	if err != nil {
 		return nil, err
 	}
-	return &types.TripResponse{Trip: trip, OwnerName: name, CategoryBudgets: toCategoryBudgets(cats), Headcount: heads[trip.ID]}, nil
+	return withEffectiveBudget(types.TripResponse{Trip: trip, OwnerName: name, CategoryBudgets: toCategoryBudgets(cats), Headcount: heads[trip.ID]}), nil
 }
 
 // headcountsFor counts who's on many trips in one query.
@@ -131,6 +143,7 @@ func (s *TripService) Create(ctx context.Context, userID uuid.UUID, in types.Tri
 	if in.StartLat == nil && trip.StartLocation != nil {
 		go geocodeTripStart(trip.ID, *trip.StartLocation)
 	}
+	recordUsage(ctx, s.q, usageTripCreated, trip.ID)
 	return s.tripResponse(ctx, trip)
 }
 
@@ -165,12 +178,12 @@ func (s *TripService) List(ctx context.Context, userID uuid.UUID) (*types.TripsL
 
 	ownedResp := make([]types.TripResponse, len(owned))
 	for i, t := range owned {
-		ownedResp[i] = types.TripResponse{Trip: t, OwnerName: names[t.OwnerID], CategoryBudgets: budgets[t.ID], Headcount: heads[t.ID]}
+		ownedResp[i] = *withEffectiveBudget(types.TripResponse{Trip: t, OwnerName: names[t.OwnerID], CategoryBudgets: budgets[t.ID], Headcount: heads[t.ID]})
 	}
 	sharedResp := make([]types.SharedTripResponse, len(shared))
 	for i, sh := range shared {
 		sharedResp[i] = types.SharedTripResponse{
-			Trip: types.TripResponse{Trip: sh.Trip, OwnerName: names[sh.Trip.OwnerID], CategoryBudgets: budgets[sh.Trip.ID], Headcount: heads[sh.Trip.ID]},
+			Trip: *withEffectiveBudget(types.TripResponse{Trip: sh.Trip, OwnerName: names[sh.Trip.OwnerID], CategoryBudgets: budgets[sh.Trip.ID], Headcount: heads[sh.Trip.ID]}),
 			Role: sh.Role,
 		}
 	}
@@ -313,7 +326,7 @@ func (s *TripService) SetBudget(ctx context.Context, tripID, userID uuid.UUID, i
 	defer tx.Rollback(ctx)
 	qtx := s.q.WithTx(tx)
 
-	if err := qtx.SetTripBudget(ctx, models.SetTripBudgetParams{BudgetAmount: in.BudgetAmount, ID: tripID}); err != nil {
+	if err := qtx.SetTripBudget(ctx, models.SetTripBudgetParams{BudgetAmount: in.BudgetAmount, BudgetPerPerson: in.BudgetPerPerson, ID: tripID}); err != nil {
 		return nil, apperror.FromDB(err)
 	}
 	if err := qtx.DeleteCategoryBudgets(ctx, tripID); err != nil {
@@ -322,7 +335,7 @@ func (s *TripService) SetBudget(ctx context.Context, tripID, userID uuid.UUID, i
 	for _, cb := range in.CategoryBudgets {
 		if err := qtx.InsertCategoryBudget(ctx, models.InsertCategoryBudgetParams{
 			TripID:   tripID,
-			Category: strings.ToLower(strings.TrimSpace(cb.Category)),
+			Category: budgetCategoryName(cb.Category),
 			Amount:   cb.Amount,
 		}); err != nil {
 			return nil, apperror.FromDB(err)
@@ -346,7 +359,7 @@ func validateBudgetInput(in types.BudgetInput) error {
 	}
 	seen := map[string]bool{}
 	for _, cb := range in.CategoryBudgets {
-		cat := strings.ToLower(strings.TrimSpace(cb.Category))
+		cat := budgetCategoryName(cb.Category)
 		if cat == "" {
 			return apperror.UnprocessableEntity("category is required")
 		}
@@ -368,9 +381,15 @@ func (s *TripService) SetPublic(ctx context.Context, tripID, userID uuid.UUID, i
 	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
 		return err
 	}
-	return apperror.FromDBOrNil(s.q.SetTripPublic(ctx, models.SetTripPublicParams{
+	if err := s.q.SetTripPublic(ctx, models.SetTripPublicParams{
 		IsPublic: isPublic, ShowCostsPublic: showCostsPublic, ID: tripID,
-	}))
+	}); err != nil {
+		return apperror.FromDB(err)
+	}
+	if isPublic {
+		recordUsage(ctx, s.q, usageTripPublished, tripID)
+	}
+	return nil
 }
 
 func (s *TripService) Archive(ctx context.Context, tripID, userID uuid.UUID) error {

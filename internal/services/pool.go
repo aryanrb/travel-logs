@@ -110,6 +110,7 @@ func (s *PoolService) Set(ctx context.Context, tripID, userID uuid.UUID, in type
 	// A new pool asks everyone who pays in for their share.
 	if isNew {
 		s.notifyPayers(ctx, tripID, userID, "pool_started", false)
+		recordUsage(ctx, s.q, usagePoolStarted, tripID)
 	}
 	return s.Get(ctx, tripID, userID)
 }

@@ -36,8 +36,9 @@ the contract for the frontend.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/v1/auth/google` | public | Google sign-in/up. Body `{id_token}` (ID token from the Google Sign-In SDK). Verified against `GOOGLE_CLIENT_ID`; existing email logs in, new email signs up. Returns `{token, user}`. |
-| GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio, is_moderator}`, plus `restriction` `{status, reason, note, since, subject, appeal, can_appeal, can_appeal_at}` while suspended or banned (omitted when active). Only `/me` returns these two fields. |
+| GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio, is_moderator, created_at}`, plus `restriction` `{status, reason, note, since, subject, appeal, can_appeal, can_appeal_at}` while suspended or banned (omitted when active). Only `/me` returns `is_moderator`, `created_at` and `restriction`. |
 | PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is a partial update: an omitted `photo_url` or `bio` is left as it is.) |
+| PUT | `/v1/me/payment` | user | How you like to be paid back. Body `{payment_qr?, payment_note?}`; both are replaced, and an empty or missing value clears that one. `payment_qr` must be an `https://` image URL; `payment_note` ≤ 120 chars (e.g. "Khalti 98XXXXXXXX"). `GET /v1/me` returns both. Never shown on public pages. |
 
 `user` object: `{ id, name, email, photo_url, bio }`.
 
@@ -57,6 +58,7 @@ the contract for the frontend.
 | POST | `/v1/trips/:id/unarchive` | owner | Undo archive (clears `archived_at`). |
 | PUT | `/v1/trips/:id/budget` | owner | Replace the whole budget (one tx). Body `{budget_amount?, category_budgets: [{category, amount}]}`. Returns the trip. |
 | GET | `/v1/trips/:id/activity` | viewer+ | Activity feed. Query `?before=<RFC3339>`. Returns `{events: [...]}`, newest first, max 50. |
+| GET | `/v1/trips/:id/payment-details` | viewer+ | How the trip's owner and accepted members like to be paid back: `[{user_id, payment_qr?, payment_note?}]`, only those who set something. |
 | POST | `/v1/trips/:id/destinations` | owner | Add a destination. Body `{name, arrival_date?, sort_order?}`. |
 | DELETE | `/v1/trips/:id/destinations/:destID` | owner | Remove a destination. |
 
@@ -67,9 +69,10 @@ includes `owner_name` (no email), `budget_amount` (or null), `category_budgets`
 unless only organising; `going`/`maybe`/`spots` come from the invite link (owner
 counted in `going` likewise) and are null when the trip has no active link.
 Destinations include `lat`/`lng`.
-Budget `category` must be one of: food, transport, accommodation, activities,
-shopping, groceries, entertainment, health, fees, other. 422 for invalid amounts,
-duplicate or unknown categories.
+Budget `category` must be one of: food, transportation, accommodation, activities,
+shopping, groceries, entertainment, health, tickets, miscellaneous (the names expenses are filed under).
+The old names `transport`, `fees` and `other` are still accepted and stored under the new ones.
+422 for invalid amounts, duplicate or unknown categories.
 
 **Trip create/update body:**
 ```json
@@ -208,8 +211,21 @@ about your own comment.
 | GET | `/v1/me/notifications?cursor=` | user | `{notifications: [...], unread, next_cursor}`, **newest first**. `unread` = total unread (not just this page). Poll-friendly (indexed on `(user_id, read, created_at)`). |
 | POST | `/v1/me/notifications/read` | user | Body `{ids?: [...]}`. Marks those read, or **all** when `ids` is absent/empty. |
 
-Each notification: `{id, type, actor: {id,name,photo_url} | null, trip: {id,title}
-| null, comment_id, rsvp_status, subject_id?, created_at, read}`. `subject_id` is what
+### Phone alerts (web push)
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/v1/push/key` | user | `{enabled, public_key?}`. `enabled` is false when the server has no VAPID keys; the app then hides the alerts switch. |
+| POST | `/v1/me/push-subscriptions` | user (also while suspended) | Body: the browser's `PushSubscription.toJSON()`, `{endpoint, keys: {p256dh, auth}}`. Upserts on `endpoint`: a browser already saved for another account moves to the caller. **400** while push is off or for a non-https endpoint; **422** when the endpoint isn't on a known push service (`fcm.googleapis.com`, `android.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`). |
+| DELETE | `/v1/me/push-subscriptions` | user (also while suspended) | Body `{endpoint}`. Forgets that browser if it's the caller's. |
+
+Every notification below is also pushed, best-effort and in the background, to each of the
+recipient's saved browsers as `{title, body, url, tag}` (title = trip title or "Travelog", `url` = the
+page to open, `tag` = notification id). A `404`/`410` from the push service deletes that browser.
+Configure with `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`make vapid-keys` prints a pair).
+
+Each notification: `{id, type, actor: {id,name,photo_url} | null, trip: {id,title,currency?,start_date?}
+| null, comment_id, rsvp_status, subject_id?, amount?, created_at, read}`. `subject_id` is what
 it's about, so it can be acted on in place: the participant (`trip_invite`), the RSVP
 (`rsvp_request`) or the settlement (`settlement_pending`, `settlement_confirmed`,
 `pool_contribution`). Notifications from people you've
@@ -229,6 +245,20 @@ since blocked (either direction) are hidden from the list.
 | `pool_contribution` | collector | a member says they've paid in (pending) |
 | `pool_started` | each member who pays in | the owner set up a trip pool |
 | `pool_reminder` | each member who still owes | the collector sent a reminder |
+| `settle_reminder` | each account holder who still owes (pending repayments count as paid; never the pool collector) | from the day after the trip's `end_date`, every 4 days, at most 3 times, while they owe; trips that ended over 30 days ago or are archived are skipped. Carries `amount`. No actor. |
+| `trip_starting` | accepted members, and the owner unless only organising | the day before `start_date` (or on the day if missed); again if the date moves. No actor. |
+| `pool_due` | pool payers whose confirmed + pending payments don't cover their share | the day before the pool's `due_date`, once per due date. Carries `amount` (what's left). No actor. |
+| `todo_assigned` | the person a to-do is given to (not if they gave it to themselves) | on create, or when it's given to someone new while still open. Carries `subject_id` (the to-do) and `detail` (its title). |
+| `todo_due` | the person an open to-do is given to | the day before its `due_date`, once per due date (again if the date moves). Carries `subject_id` and `detail` (the title). No actor. |
+| `budget_near` | everyone going, except whoever saved the expense | spending reaches 90% of the trip budget or a category budget. Once per budget amount (changing a budget re-arms it). Carries `amount` (the budget) and, for a category budget, `detail` (the category). No actor. |
+| `budget_over` | as `budget_near` | spending passes the budget; same once-per-amount rule (jumping straight past also uses up `budget_near`). |
+
+Reminders run hourly in-process, 08:00–20:00 in `REMINDER_TZ` (default `Asia/Kathmandu`), and on
+`POST /v1/internal/reminders` with header `X-Cron-Secret: $CRON_SECRET` (for hosts that sleep when
+idle; **404** unless `CRON_SECRET` is set, **401** for a wrong secret). Returns
+`{settle, starting, pool_due, todo_due, quiet?}`. Each reminder is claimed in the database first, so overlapping
+runs never send one twice. Money reminders carry `amount` (minor units) and the notification's
+`trip` includes `currency` and `start_date` for wording.
 | `settlement_pending` | receiver (or the owner, for someone without an account) | a repayment waits for them to confirm it |
 | `settlement_confirmed` | the payer | their repayment was confirmed |
 | `trip_invite` | the invitee | they were invited to a trip |
@@ -540,6 +570,50 @@ stays in the trip currency and drives splits and balances. All three are returne
 on every expense response.
 
 ## Nested expense on entries & journeys
+
+**Planned journeys.** Journeys take `planned` like activities (sent on create; on update it changes only
+when sent). A planned journey's `cost_amount` is an estimate; it can't carry `expense` or `expense_id`
+(422), and a journey with a linked expense can't go back to planned. Planned journeys, and journeys inside
+a planned activity, are left out of the summary, the public page and copies; copied journeys start planned.
+
+**Names on public trips.** A public trip shows the organiser in full and other members by first name
+only. `GET`/`PUT /v1/trips/:id/public-name` with `{hidden}` lets a member appear as "A traveller"
+instead; the organiser gets `{organiser: true}` and can't hide.
+
+**Phone-alert settings.** `GET /v1/me/alert-settings` → `{muted_types: [type], muted_trips: [{id, title}]}`.
+`PUT /v1/me/alert-settings` with `{muted_types}` replaces the list (snake_case names, at most 60).
+`GET`/`PUT /v1/trips/:id/mute` (any member) reads or sets `{muted}` for that trip. A muted type or trip
+still creates the in-app notification; only the phone push is skipped. Both writes are allowed while suspended.
+
+**Similar trips.** `GET /v1/public/trips/:id/similar` (auth optional; **404** unless the trip is public)
+returns `{trips: [...]}`: up to four other public trips in the Explore list shape, best first. Score: 3 per
+shared destination name (case-insensitive), +2 same `trip_type`, +1 lengths within two days; a trip needs a
+shared destination, or both the same type and a close length, to be suggested. Ties go to more likes + saves.
+Blocked owners are left out for a signed-in viewer.
+
+**Usage (moderators).** `GET /v1/mod/usage` returns `{events: [{event, total, last_7_days, last_30_days}],
+funnel: [{from, to, count}]}`. Events are product milestones, each recorded at most once per trip and
+holding only the event name, the trip id and the time (no user, no content): `trip_created`,
+`trip_copied` (the new trip), `first_planned_activity`, `first_todo`, `pool_started`, `first_expense`,
+`first_settlement`, `trip_settled` (nobody with an account owes anything; pending repayments count),
+`trip_published`. A funnel step counts trips that reached `from` and later also `to`.
+
+**To-dos.** `GET /v1/trips/:id/todos` (any member) lists the trip's shared to-do list, open items
+first (soonest `due_date`, then oldest), done ones after. `POST` (collaborator+) takes
+`{title, assignee_id?, due_date?}`: the title is 1–200 characters and the assignee must be the owner
+or an accepted member (**422** otherwise). `PUT /v1/trips/:id/todos/:todoId` (collaborator+) replaces
+the same fields. `POST /v1/trips/:id/todos/:todoId/done` with `{done: bool}` ticks it off or back on:
+collaborator+, or the person it's given to. `DELETE` (owner, or the collaborator who added it). Items
+are `{id, title, assignee?: {id, name, photo_url}, due_date?, done, done_at?, done_by?, created_by, created_at}`.
+
+**Planned activities.** Entries take `planned` (bool) and `estimated_cost` (minor units, > 0) and
+return both. A planned entry is part of the plan, not done yet; its estimate is never an expense and
+never touches balances. On `PUT`, the two change only when `planned` is sent (a missing
+`estimated_cost` then clears it), so older clients' edits keep the plan. Planned entries are left out
+of the public trip page, the summary's `timeline_entries` count, and copies. Copying a public trip makes
+its activities planned (without estimates: per-activity costs aren't public). Like a planned journey, a
+planned entry can't carry a nested `expense`, and an expense can't be newly linked to it via `entry_id`
+(422); an entry with linked expenses can't go back to planned (422).
 
 `POST`/`PUT` on `/entries` and `/transportation` accept an optional `expense`
 object (same shape/validation as the expense body). For entries the expense is

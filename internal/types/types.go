@@ -138,7 +138,9 @@ type SetPublicInput struct {
 
 type CategoryBudget struct {
 	Category string `json:"category"`
-	Amount   int64  `json:"amount"`
+	Amount   int64  `json:"amount"` // as entered: per person when the trip's budget is per person
+	// The group figure: amount × budget_people.
+	EffectiveAmount int64 `json:"effective_amount"`
 }
 
 // TripResponse is a trip plus the fields every trip response carries: owner_name
@@ -149,6 +151,10 @@ type TripResponse struct {
 	OwnerName       string           `json:"owner_name"`
 	CategoryBudgets []CategoryBudget `json:"category_budgets"`
 	Headcount       *Headcount       `json:"headcount"`
+	// Who the group budget counts: headcount members (at least 1) when budget_per_person, else 1.
+	BudgetPeople int `json:"budget_people"`
+	// The group figure: budget_amount × budget_people. Null when there's no total.
+	EffectiveBudgetAmount *int64 `json:"effective_budget_amount"`
 }
 
 // Headcount is who's on a trip at a glance. Going, Maybe and Spots come from the
@@ -187,6 +193,8 @@ type CategoryBudgetInput struct {
 type BudgetInput struct {
 	BudgetAmount    *int64                `json:"budget_amount"`
 	CategoryBudgets []CategoryBudgetInput `json:"category_budgets"`
+	// The amounts are per person; the group figure follows who's on the trip. Absent = whole group.
+	BudgetPerPerson bool `json:"budget_per_person"`
 }
 
 type ActivityResponse struct {

@@ -284,6 +284,7 @@ type Trip struct {
 	StartLng         *float64   `db:"start_lng" json:"start_lng"`
 	OwnerGoing       bool       `db:"owner_going" json:"owner_going"`
 	StartRemindedFor *time.Time `db:"start_reminded_for" json:"start_reminded_for"`
+	BudgetPerPerson  bool       `db:"budget_per_person" json:"budget_per_person"`
 }
 
 type TripCategoryBudget struct {

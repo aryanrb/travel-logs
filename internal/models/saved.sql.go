@@ -13,7 +13,7 @@ import (
 
 const listSavedTrips = `-- name: ListSavedTrips :many
 SELECT
-    t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for,
+    t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for, t.budget_per_person,
     u.name AS owner_name,
     COALESCE(array_agg(d.name) FILTER (WHERE d.name IS NOT NULL), '{}')::text[] AS destination_names
 FROM saved_trips s
@@ -62,6 +62,7 @@ func (q *Queries) ListSavedTrips(ctx context.Context, userID uuid.UUID) ([]ListS
 			&i.Trip.StartLng,
 			&i.Trip.OwnerGoing,
 			&i.Trip.StartRemindedFor,
+			&i.Trip.BudgetPerPerson,
 			&i.OwnerName,
 			&i.DestinationNames,
 		); err != nil {

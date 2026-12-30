@@ -28,7 +28,7 @@ func (q *Queries) GetHideOnPublic(ctx context.Context, arg GetHideOnPublicParams
 }
 
 const getPublicTrip = `-- name: GetPublicTrip :one
-SELECT t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for, u.name AS owner_name
+SELECT t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for, t.budget_per_person, u.name AS owner_name
 FROM trips t
 JOIN users u ON u.id = t.owner_id
 WHERE t.id = $1 AND t.is_public = true AND u.account_status = 'active'
@@ -65,6 +65,7 @@ func (q *Queries) GetPublicTrip(ctx context.Context, id uuid.UUID) (GetPublicTri
 		&i.Trip.StartLng,
 		&i.Trip.OwnerGoing,
 		&i.Trip.StartRemindedFor,
+		&i.Trip.BudgetPerPerson,
 		&i.OwnerName,
 	)
 	return i, err
@@ -111,7 +112,7 @@ func (q *Queries) ListPublicPeople(ctx context.Context, tripID uuid.UUID) ([]Lis
 
 const listPublicTripsForExplore = `-- name: ListPublicTripsForExplore :many
 SELECT
-    t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for,
+    t.id, t.owner_id, t.title, t.cover_image, t.description, t.start_date, t.end_date, t.start_location, t.trip_type, t.currency, t.is_public, t.archived_at, t.created_at, t.updated_at, t.show_costs_public, t.budget_amount, t.start_lat, t.start_lng, t.owner_going, t.start_reminded_for, t.budget_per_person,
     u.name AS owner_name,
     COALESCE(array_agg(DISTINCT d.name) FILTER (WHERE d.name IS NOT NULL), '{}')::text[] AS destination_names,
     COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.trip_id = t.id AND e.hide_from_public = false), 0)::bigint AS total_spent,
@@ -193,6 +194,7 @@ func (q *Queries) ListPublicTripsForExplore(ctx context.Context, arg ListPublicT
 			&i.Trip.StartLng,
 			&i.Trip.OwnerGoing,
 			&i.Trip.StartRemindedFor,
+			&i.Trip.BudgetPerPerson,
 			&i.OwnerName,
 			&i.DestinationNames,
 			&i.TotalSpent,

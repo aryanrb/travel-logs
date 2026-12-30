@@ -75,7 +75,7 @@ func (s *TripService) tripResponse(ctx context.Context, trip models.Trip) (*type
 	if err != nil {
 		return nil, err
 	}
-	return &types.TripResponse{Trip: trip, OwnerName: name, CategoryBudgets: toCategoryBudgets(cats), Headcount: heads[trip.ID]}, nil
+	return withEffectiveBudget(types.TripResponse{Trip: trip, OwnerName: name, CategoryBudgets: toCategoryBudgets(cats), Headcount: heads[trip.ID]}), nil
 }
 
 // headcountsFor counts who's on many trips in one query.
@@ -178,12 +178,12 @@ func (s *TripService) List(ctx context.Context, userID uuid.UUID) (*types.TripsL
 
 	ownedResp := make([]types.TripResponse, len(owned))
 	for i, t := range owned {
-		ownedResp[i] = types.TripResponse{Trip: t, OwnerName: names[t.OwnerID], CategoryBudgets: budgets[t.ID], Headcount: heads[t.ID]}
+		ownedResp[i] = *withEffectiveBudget(types.TripResponse{Trip: t, OwnerName: names[t.OwnerID], CategoryBudgets: budgets[t.ID], Headcount: heads[t.ID]})
 	}
 	sharedResp := make([]types.SharedTripResponse, len(shared))
 	for i, sh := range shared {
 		sharedResp[i] = types.SharedTripResponse{
-			Trip: types.TripResponse{Trip: sh.Trip, OwnerName: names[sh.Trip.OwnerID], CategoryBudgets: budgets[sh.Trip.ID], Headcount: heads[sh.Trip.ID]},
+			Trip: *withEffectiveBudget(types.TripResponse{Trip: sh.Trip, OwnerName: names[sh.Trip.OwnerID], CategoryBudgets: budgets[sh.Trip.ID], Headcount: heads[sh.Trip.ID]}),
 			Role: sh.Role,
 		}
 	}
@@ -326,7 +326,7 @@ func (s *TripService) SetBudget(ctx context.Context, tripID, userID uuid.UUID, i
 	defer tx.Rollback(ctx)
 	qtx := s.q.WithTx(tx)
 
-	if err := qtx.SetTripBudget(ctx, models.SetTripBudgetParams{BudgetAmount: in.BudgetAmount, ID: tripID}); err != nil {
+	if err := qtx.SetTripBudget(ctx, models.SetTripBudgetParams{BudgetAmount: in.BudgetAmount, BudgetPerPerson: in.BudgetPerPerson, ID: tripID}); err != nil {
 		return nil, apperror.FromDB(err)
 	}
 	if err := qtx.DeleteCategoryBudgets(ctx, tripID); err != nil {

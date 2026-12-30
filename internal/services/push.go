@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -46,9 +47,45 @@ func (s *PushService) Subscribe(ctx context.Context, userID uuid.UUID, in types.
 		len(in.Keys.P256dh) > 256 || len(in.Keys.Auth) > 256 {
 		return apperror.BadRequest("invalid push subscription")
 	}
+	if !pushEndpointAllowed(in.Endpoint) {
+		return apperror.UnprocessableEntity("this browser's push service isn't supported")
+	}
 	return apperror.FromDBOrNil(s.q.UpsertPushSubscription(ctx, models.UpsertPushSubscriptionParams{
 		UserID: userID, Endpoint: in.Endpoint, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth,
 	}))
+}
+
+// pushServiceHosts are the browsers' push services we send to; the server POSTs to whatever
+// endpoint a browser hands over, so anything else is refused (no requests to internal hosts).
+// An entry starting with "." matches any subdomain; otherwise the host must match exactly.
+var pushServiceHosts = []string{
+	"fcm.googleapis.com",         // Chrome, Edge on Android, Opera, Samsung Internet
+	"android.googleapis.com",     // older Chrome subscriptions (GCM)
+	".push.services.mozilla.com", // Firefox (updates.push.services.mozilla.com)
+	".push.apple.com",            // Safari (web.push.apple.com)
+	".notify.windows.com",        // Edge on Windows (WNS)
+}
+
+// pushEndpointAllowed reports whether endpoint is https on a known push service host.
+func pushEndpointAllowed(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return false
+	}
+	for _, h := range pushServiceHosts {
+		if strings.HasPrefix(h, ".") {
+			if strings.HasSuffix(host, h) {
+				return true
+			}
+		} else if host == h {
+			return true
+		}
+	}
+	return false
 }
 
 // Unsubscribe forgets this browser, if it's the caller's.
@@ -123,6 +160,10 @@ func sendPush(ctx context.Context, q *models.Queries, id uuid.UUID) {
 		HTTPClient:      pushHTTPClient,
 	}
 	for _, sub := range subs {
+		if !pushEndpointAllowed(sub.Endpoint) {
+			log.Warn("skip subscription on an unknown push service")
+			continue
+		}
 		res, err := webpush.SendNotificationWithContext(ctx, body, &webpush.Subscription{
 			Endpoint: sub.Endpoint, Keys: webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth},
 		}, opts)

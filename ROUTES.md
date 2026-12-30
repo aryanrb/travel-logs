@@ -216,7 +216,7 @@ about your own comment.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/v1/push/key` | user | `{enabled, public_key?}`. `enabled` is false when the server has no VAPID keys; the app then hides the alerts switch. |
-| POST | `/v1/me/push-subscriptions` | user (also while suspended) | Body: the browser's `PushSubscription.toJSON()`, `{endpoint, keys: {p256dh, auth}}`. Upserts on `endpoint`: a browser already saved for another account moves to the caller. **400** while push is off or for a non-https endpoint. |
+| POST | `/v1/me/push-subscriptions` | user (also while suspended) | Body: the browser's `PushSubscription.toJSON()`, `{endpoint, keys: {p256dh, auth}}`. Upserts on `endpoint`: a browser already saved for another account moves to the caller. **400** while push is off or for a non-https endpoint; **422** when the endpoint isn't on a known push service (`fcm.googleapis.com`, `android.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com`). |
 | DELETE | `/v1/me/push-subscriptions` | user (also while suspended) | Body `{endpoint}`. Forgets that browser if it's the caller's. |
 
 Every notification below is also pushed, best-effort and in the background, to each of the

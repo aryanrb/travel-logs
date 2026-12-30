@@ -70,9 +70,11 @@ func withPushConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := config.Env
+	saved, savedHosts := config.Env, pushServiceHosts
 	config.Env.VAPIDPublicKey, config.Env.VAPIDPrivateKey, config.Env.VAPIDSubject = pub, priv, "mailto:test@test.local"
-	t.Cleanup(func() { config.Env = saved; pushHTTPClient = nil })
+	// httptest's TLS server stands in for a push service.
+	pushServiceHosts = append([]string{"127.0.0.1"}, savedHosts...)
+	t.Cleanup(func() { config.Env = saved; pushHTTPClient = nil; pushServiceHosts = savedHosts })
 }
 
 // fakeSubKeys are a real P-256 public key and auth secret, as a browser would send.
@@ -123,6 +125,14 @@ func TestPushSubscribeAndDeliver(t *testing.T) {
 	// Bad input is refused.
 	if err := svc.Subscribe(e.ctx, alice, types.PushSubscriptionInput{Endpoint: "http://insecure"}); err == nil {
 		t.Error("a non-https endpoint must be refused")
+	}
+	// So is an https endpoint that isn't a known push service (no requests to internal hosts).
+	for _, ep := range []string{"https://169.254.169.254/latest/meta-data", "https://localhost:8080/x", "https://fcm.googleapis.com.evil.example/x"} {
+		in := types.PushSubscriptionInput{Endpoint: ep}
+		in.Keys.P256dh, in.Keys.Auth = p256dh, auth
+		if err := svc.Subscribe(e.ctx, alice, in); statusOf(err) != http.StatusUnprocessableEntity {
+			t.Errorf("subscribe %s: %v, want 422", ep, err)
+		}
 	}
 
 	n, err := e.q.InsertNotification(e.ctx, models.InsertNotificationParams{UserID: alice, Type: "friend_request", ActorID: &bob})
@@ -187,6 +197,63 @@ func vapidJWTSub(t *testing.T, header string) string {
 		t.Fatal(err)
 	}
 	return claims.Sub
+}
+
+func TestPushEndpointAllowed(t *testing.T) {
+	for ep, want := range map[string]bool{
+		"https://fcm.googleapis.com/fcm/send/abc":                 true,
+		"https://updates.push.services.mozilla.com/wpush/v2/abc":  true,
+		"https://web.push.apple.com/abc":                          true,
+		"https://wns2-par02p.notify.windows.com/w/?token=abc":     true,
+		"https://FCM.googleapis.com/fcm/send/abc":                 true,
+		"http://fcm.googleapis.com/fcm/send/abc":                  false,
+		"https://storage.googleapis.com/x":                        false,
+		"https://evilpush.apple.com/x":                            false,
+		"https://push.apple.com.evil.example/x":                   false,
+		"https://user@fcm.googleapis.com/x":                       false,
+		"https://127.0.0.1/x":                                     false,
+		"https://[::1]/x":                                         false,
+		"https://fcm.googleapis.com.evil.example/fcm/send":        false,
+		"https://metadata.google.internal/computeMetadata/v1/abc": false,
+	} {
+		if got := pushEndpointAllowed(ep); got != want {
+			t.Errorf("pushEndpointAllowed(%q) = %v, want %v", ep, got, want)
+		}
+	}
+}
+
+// A subscription saved before the allowlist (or by any other route) on an unknown host is skipped.
+func TestSendPushSkipsUnknownHost(t *testing.T) {
+	e := newPubEnv(t)
+	withPushConfig(t)
+	var mu sync.Mutex
+	hits := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	pushHTTPClient = srv.Client()
+	alice, bob := e.user("alice"), e.user("bob")
+	p256dh, auth := fakeSubKeys(t)
+	e.exec("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, $3, $4)", alice, srv.URL+"/x", p256dh, auth)
+	n, err := e.q.InsertNotification(e.ctx, models.InsertNotificationParams{UserID: alice, Type: "friend_request", ActorID: &bob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushServiceHosts = pushServiceHosts[1:] // drop the test's 127.0.0.1
+	sendPush(e.ctx, e.q, n.ID)
+	if hits != 0 {
+		t.Fatalf("pushed to a host off the allowlist (%d hits)", hits)
+	}
+	// Back on the list, the same subscription is sent to, so the check above isn't passing by accident.
+	pushServiceHosts = append([]string{"127.0.0.1"}, pushServiceHosts...)
+	sendPush(e.ctx, e.q, n.ID)
+	if hits != 1 {
+		t.Fatalf("allowlisted hits = %d, want 1", hits)
+	}
 }
 
 func TestVAPIDSubscriber(t *testing.T) {

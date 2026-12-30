@@ -51,11 +51,15 @@ func withEffectiveBudget(r types.TripResponse) *types.TripResponse {
 	return &r
 }
 
-// tripMembers is the trip's headcount members (see HeadcountsForTrips); 0 when it can't be read.
-func tripMembers(ctx context.Context, q *models.Queries, tripID uuid.UUID) int {
+// tripMembers is the trip's headcount members (see HeadcountsForTrips). A failed read is an error, never
+// "nobody": that would shrink a per-person budget to one person.
+func tripMembers(ctx context.Context, q *models.Queries, tripID uuid.UUID) (int, error) {
 	rows, err := q.HeadcountsForTrips(ctx, []uuid.UUID{tripID})
-	if err != nil || len(rows) == 0 {
-		return 0
+	if err != nil {
+		return 0, err
 	}
-	return int(rows[0].Members)
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	return int(rows[0].Members), nil
 }

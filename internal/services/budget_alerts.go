@@ -50,7 +50,12 @@ func checkBudgets(ctx context.Context, q *models.Queries, tripID, actor uuid.UUI
 		return
 	}
 	// Per-person budgets count who's on the trip now, so a budget grows (and re-arms) as people join.
-	budgetTotal, budgetByCat, _ := effectiveBudget(trip, cats, tripMembers(ctx, q, tripID))
+	members, err := tripMembers(ctx, q, tripID)
+	if err != nil {
+		log.Warn("members", zap.Error(err))
+		return
+	}
+	budgetTotal, budgetByCat, _ := effectiveBudget(trip, cats, members)
 	if budgetTotal != nil {
 		total, err := q.TotalExpenses(ctx, tripID)
 		if err != nil {

@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"testing"
 
 	"travel-service/internal/models"
@@ -157,5 +158,20 @@ func TestPublicPlannedPerPerson(t *testing.T) {
 	}
 	if got.Budget == nil || got.Budget.Planned == nil || *got.Budget.Planned != 200000 {
 		t.Fatalf("public planned = %+v, want 200000", got.Budget)
+	}
+}
+
+func TestTripMembersReportsReadErrors(t *testing.T) {
+	e := newPubEnv(t)
+	owner, a := e.user("owner"), e.user("a")
+	trip := e.trip(owner, "Mardi", nil, nil)
+	e.participant(trip, a, "collaborator", "accepted")
+	if n, err := tripMembers(e.ctx, e.q, trip); err != nil || n != 2 {
+		t.Fatalf("tripMembers = %d, %v; want 2, nil", n, err)
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	cancel()
+	if _, err := tripMembers(ctx, e.q, trip); err == nil {
+		t.Fatal("a failed headcount read must be reported, not counted as nobody")
 	}
 }

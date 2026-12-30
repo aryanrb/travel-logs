@@ -7,9 +7,65 @@ package models
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const acceptParticipant = `-- name: AcceptParticipant :exec
+
+UPDATE trip_participants SET status = 'accepted', accepted_at = now() WHERE id = $1
+`
+
+// ─── Joins ────────────────────────────────────────────────────────────────────────────────────────
+func (q *Queries) AcceptParticipant(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, acceptParticipant, id)
+	return err
+}
+
+const addGuestSharesSharedByBoth = `-- name: AddGuestSharesSharedByBoth :exec
+UPDATE expense_shares t SET amount = t.amount + f.amount
+FROM expense_shares f, expenses e
+WHERE e.trip_id = $1 AND f.expense_id = e.id AND f.external_id = $2
+  AND t.expense_id = f.expense_id AND t.user_id = $3
+`
+
+type AddGuestSharesSharedByBothParams struct {
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) AddGuestSharesSharedByBoth(ctx context.Context, arg AddGuestSharesSharedByBothParams) error {
+	_, err := q.db.Exec(ctx, addGuestSharesSharedByBoth, arg.TripID, arg.GuestID, arg.UserID)
+	return err
+}
+
+const deleteGuest = `-- name: DeleteGuest :exec
+DELETE FROM external_payers WHERE id = $1
+`
+
+func (q *Queries) DeleteGuest(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteGuest, id)
+	return err
+}
+
+const deleteGuestSharesSharedByBoth = `-- name: DeleteGuestSharesSharedByBoth :exec
+DELETE FROM expense_shares f USING expenses e
+WHERE e.trip_id = $1 AND f.expense_id = e.id AND f.external_id = $2
+  AND EXISTS (SELECT 1 FROM expense_shares t WHERE t.expense_id = f.expense_id AND t.user_id = $3)
+`
+
+type DeleteGuestSharesSharedByBothParams struct {
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) DeleteGuestSharesSharedByBoth(ctx context.Context, arg DeleteGuestSharesSharedByBothParams) error {
+	_, err := q.db.Exec(ctx, deleteGuestSharesSharedByBoth, arg.TripID, arg.GuestID, arg.UserID)
+	return err
+}
 
 const getGuestByCode = `-- name: GetGuestByCode :one
 SELECT g.id, g.trip_id, g.name, g.contact, g.created_at, g.guest_code
@@ -55,6 +111,290 @@ func (q *Queries) GetGuestInTrip(ctx context.Context, arg GetGuestInTripParams) 
 		&i.GuestCode,
 	)
 	return i, err
+}
+
+const getOpenGuestJoin = `-- name: GetOpenGuestJoin :one
+SELECT id, trip_id, user_id, name, contact, created_at, undone_at FROM guest_joins WHERE id = $1 AND trip_id = $2 AND undone_at IS NULL
+`
+
+type GetOpenGuestJoinParams struct {
+	ID     uuid.UUID `db:"id" json:"id"`
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+func (q *Queries) GetOpenGuestJoin(ctx context.Context, arg GetOpenGuestJoinParams) (GuestJoin, error) {
+	row := q.db.QueryRow(ctx, getOpenGuestJoin, arg.ID, arg.TripID)
+	var i GuestJoin
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.UserID,
+		&i.Name,
+		&i.Contact,
+		&i.CreatedAt,
+		&i.UndoneAt,
+	)
+	return i, err
+}
+
+const insertGuest = `-- name: InsertGuest :one
+INSERT INTO external_payers (trip_id, name, contact) VALUES ($1, $2, $3) RETURNING id, trip_id, name, contact, created_at, guest_code
+`
+
+type InsertGuestParams struct {
+	TripID  uuid.UUID `db:"trip_id" json:"trip_id"`
+	Name    string    `db:"name" json:"name"`
+	Contact *string   `db:"contact" json:"contact"`
+}
+
+func (q *Queries) InsertGuest(ctx context.Context, arg InsertGuestParams) (ExternalPayer, error) {
+	row := q.db.QueryRow(ctx, insertGuest, arg.TripID, arg.Name, arg.Contact)
+	var i ExternalPayer
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.Name,
+		&i.Contact,
+		&i.CreatedAt,
+		&i.GuestCode,
+	)
+	return i, err
+}
+
+const insertGuestJoin = `-- name: InsertGuestJoin :one
+INSERT INTO guest_joins (trip_id, user_id, name, contact) VALUES ($1, $2, $3, $4) RETURNING id, trip_id, user_id, name, contact, created_at, undone_at
+`
+
+type InsertGuestJoinParams struct {
+	TripID  uuid.UUID `db:"trip_id" json:"trip_id"`
+	UserID  uuid.UUID `db:"user_id" json:"user_id"`
+	Name    string    `db:"name" json:"name"`
+	Contact *string   `db:"contact" json:"contact"`
+}
+
+func (q *Queries) InsertGuestJoin(ctx context.Context, arg InsertGuestJoinParams) (GuestJoin, error) {
+	row := q.db.QueryRow(ctx, insertGuestJoin,
+		arg.TripID,
+		arg.UserID,
+		arg.Name,
+		arg.Contact,
+	)
+	var i GuestJoin
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.UserID,
+		&i.Name,
+		&i.Contact,
+		&i.CreatedAt,
+		&i.UndoneAt,
+	)
+	return i, err
+}
+
+const listGuestJoins = `-- name: ListGuestJoins :many
+SELECT j.id, j.name, j.user_id, u.name AS user_name, j.created_at
+FROM guest_joins j JOIN users u ON u.id = j.user_id
+WHERE j.trip_id = $1 AND j.undone_at IS NULL
+ORDER BY j.created_at DESC
+`
+
+type ListGuestJoinsRow struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	Name      string    `db:"name" json:"name"`
+	UserID    uuid.UUID `db:"user_id" json:"user_id"`
+	UserName  string    `db:"user_name" json:"user_name"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+func (q *Queries) ListGuestJoins(ctx context.Context, tripID uuid.UUID) ([]ListGuestJoinsRow, error) {
+	rows, err := q.db.Query(ctx, listGuestJoins, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGuestJoinsRow{}
+	for rows.Next() {
+		var i ListGuestJoinsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.UserID,
+			&i.UserName,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markGuestJoinUndone = `-- name: MarkGuestJoinUndone :exec
+UPDATE guest_joins SET undone_at = now() WHERE id = $1
+`
+
+func (q *Queries) MarkGuestJoinUndone(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markGuestJoinUndone, id)
+	return err
+}
+
+const markGuestSharedByBothCustom = `-- name: MarkGuestSharedByBothCustom :exec
+UPDATE expenses e SET split_method = 'custom', updated_at = now()
+WHERE e.trip_id = $1
+  AND EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.external_id = $2)
+  AND EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.user_id = $3)
+`
+
+type MarkGuestSharedByBothCustomParams struct {
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+// Where the guest and the account share one cost, their shares are added together, so the split is
+// no longer even and is kept as custom amounts.
+func (q *Queries) MarkGuestSharedByBothCustom(ctx context.Context, arg MarkGuestSharedByBothCustomParams) error {
+	_, err := q.db.Exec(ctx, markGuestSharedByBothCustom, arg.TripID, arg.GuestID, arg.UserID)
+	return err
+}
+
+const moveGuestPayer = `-- name: MoveGuestPayer :exec
+
+UPDATE expenses SET paid_by_user_id = $1, paid_by_external_id = NULL, updated_at = now()
+WHERE trip_id = $2 AND paid_by_external_id = $3
+`
+
+type MoveGuestPayerParams struct {
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+}
+
+// ─── Guest → account: a guest joins, or the owner merges a guest into someone on the trip ───────────
+// Mirrors the account-to-account steps in participants.sql (Replace). Balances stay the same.
+func (q *Queries) MoveGuestPayer(ctx context.Context, arg MoveGuestPayerParams) error {
+	_, err := q.db.Exec(ctx, moveGuestPayer, arg.UserID, arg.TripID, arg.GuestID)
+	return err
+}
+
+const moveGuestSettlementsFrom = `-- name: MoveGuestSettlementsFrom :exec
+UPDATE settlements SET from_user_id = $1, from_external_id = NULL
+WHERE trip_id = $2 AND from_external_id = $3
+`
+
+type MoveGuestSettlementsFromParams struct {
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+}
+
+func (q *Queries) MoveGuestSettlementsFrom(ctx context.Context, arg MoveGuestSettlementsFromParams) error {
+	_, err := q.db.Exec(ctx, moveGuestSettlementsFrom, arg.UserID, arg.TripID, arg.GuestID)
+	return err
+}
+
+const moveGuestSettlementsTo = `-- name: MoveGuestSettlementsTo :exec
+UPDATE settlements SET to_user_id = $1, to_external_id = NULL
+WHERE trip_id = $2 AND to_external_id = $3
+`
+
+type MoveGuestSettlementsToParams struct {
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+}
+
+func (q *Queries) MoveGuestSettlementsTo(ctx context.Context, arg MoveGuestSettlementsToParams) error {
+	_, err := q.db.Exec(ctx, moveGuestSettlementsTo, arg.UserID, arg.TripID, arg.GuestID)
+	return err
+}
+
+const moveGuestShares = `-- name: MoveGuestShares :exec
+UPDATE expense_shares s SET user_id = $1, external_id = NULL
+FROM expenses e
+WHERE e.trip_id = $2 AND s.expense_id = e.id AND s.external_id = $3
+`
+
+type MoveGuestSharesParams struct {
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+}
+
+func (q *Queries) MoveGuestShares(ctx context.Context, arg MoveGuestSharesParams) error {
+	_, err := q.db.Exec(ctx, moveGuestShares, arg.UserID, arg.TripID, arg.GuestID)
+	return err
+}
+
+const movePayerToGuest = `-- name: MovePayerToGuest :exec
+
+UPDATE expenses SET paid_by_external_id = $1, paid_by_user_id = NULL, updated_at = now()
+WHERE trip_id = $2 AND paid_by_user_id = $3
+`
+
+type MovePayerToGuestParams struct {
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+// ─── Account → guest: the owner undoes a guest join ─────────────────────────────────────────────────
+func (q *Queries) MovePayerToGuest(ctx context.Context, arg MovePayerToGuestParams) error {
+	_, err := q.db.Exec(ctx, movePayerToGuest, arg.GuestID, arg.TripID, arg.UserID)
+	return err
+}
+
+const moveSettlementsFromToGuest = `-- name: MoveSettlementsFromToGuest :exec
+UPDATE settlements SET from_external_id = $1, from_user_id = NULL
+WHERE trip_id = $2 AND from_user_id = $3
+`
+
+type MoveSettlementsFromToGuestParams struct {
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) MoveSettlementsFromToGuest(ctx context.Context, arg MoveSettlementsFromToGuestParams) error {
+	_, err := q.db.Exec(ctx, moveSettlementsFromToGuest, arg.GuestID, arg.TripID, arg.UserID)
+	return err
+}
+
+const moveSettlementsToToGuest = `-- name: MoveSettlementsToToGuest :exec
+UPDATE settlements SET to_external_id = $1, to_user_id = NULL
+WHERE trip_id = $2 AND to_user_id = $3
+`
+
+type MoveSettlementsToToGuestParams struct {
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) MoveSettlementsToToGuest(ctx context.Context, arg MoveSettlementsToToGuestParams) error {
+	_, err := q.db.Exec(ctx, moveSettlementsToToGuest, arg.GuestID, arg.TripID, arg.UserID)
+	return err
+}
+
+const moveSharesToGuest = `-- name: MoveSharesToGuest :exec
+UPDATE expense_shares s SET external_id = $1, user_id = NULL
+FROM expenses e
+WHERE e.trip_id = $2 AND s.expense_id = e.id AND s.user_id = $3
+`
+
+type MoveSharesToGuestParams struct {
+	GuestID *uuid.UUID `db:"guest_id" json:"guest_id"`
+	TripID  uuid.UUID  `db:"trip_id" json:"trip_id"`
+	UserID  *uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) MoveSharesToGuest(ctx context.Context, arg MoveSharesToGuestParams) error {
+	_, err := q.db.Exec(ctx, moveSharesToGuest, arg.GuestID, arg.TripID, arg.UserID)
+	return err
 }
 
 const setGuestCode = `-- name: SetGuestCode :one

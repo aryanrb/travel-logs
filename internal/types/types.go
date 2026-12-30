@@ -1069,6 +1069,25 @@ type GuestLinkResponse struct {
 	Code string `json:"code"`
 }
 
+// GuestJoinResponse is a guest who signed in from their link and took over their spot (owner view).
+type GuestJoinResponse struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	UserID    uuid.UUID `json:"user_id"`
+	UserName  string    `json:"user_name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// GuestJoinResult is where a guest lands after joining.
+type GuestJoinResult struct {
+	TripID uuid.UUID `json:"trip_id"`
+}
+
+// GuestMergeInput names who a guest's records move to.
+type GuestMergeInput struct {
+	UserID uuid.UUID `json:"user_id"`
+}
+
 // GuestPageResponse is what a guest sees from their private link: their own money and the plan. No ids,
 // emails, surnames or other people's balances.
 type GuestPageResponse struct {

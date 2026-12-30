@@ -14,8 +14,11 @@ import (
 type Querier interface {
 	AcceptFriendRequest(ctx context.Context, arg AcceptFriendRequestParams) error
 	AcceptInvite(ctx context.Context, arg AcceptInviteParams) (TripParticipant, error)
+	// ─── Joins ────────────────────────────────────────────────────────────────────────────────────────
+	AcceptParticipant(ctx context.Context, id uuid.UUID) error
 	AcceptPendingAppeals(ctx context.Context, arg AcceptPendingAppealsParams) (int64, error)
 	ActionReportsForSubject(ctx context.Context, arg ActionReportsForSubjectParams) error
+	AddGuestSharesSharedByBoth(ctx context.Context, arg AddGuestSharesSharedByBothParams) error
 	AddSharesSharedByBoth(ctx context.Context, arg AddSharesSharedByBothParams) error
 	ArchiveTrip(ctx context.Context, id uuid.UUID) error
 	// ─── Blocks ───────────────────────────────────────────────────────────────────
@@ -59,6 +62,8 @@ type Querier interface {
 	DeleteExpense(ctx context.Context, id uuid.UUID) error
 	DeleteFollowsBothWays(ctx context.Context, arg DeleteFollowsBothWaysParams) error
 	DeleteFriendshipPair(ctx context.Context, arg DeleteFriendshipPairParams) error
+	DeleteGuest(ctx context.Context, id uuid.UUID) error
+	DeleteGuestSharesSharedByBoth(ctx context.Context, arg DeleteGuestSharesSharedByBothParams) error
 	DeleteMutedTypes(ctx context.Context, userID uuid.UUID) error
 	DeleteParticipant(ctx context.Context, id uuid.UUID) error
 	DeletePhoto(ctx context.Context, id uuid.UUID) error
@@ -102,6 +107,7 @@ type Querier interface {
 	GetInviteLinkByTrip(ctx context.Context, tripID uuid.UUID) (InviteLink, error)
 	// One notification with the names a push needs to say what happened.
 	GetNotificationForPush(ctx context.Context, id uuid.UUID) (GetNotificationForPushRow, error)
+	GetOpenGuestJoin(ctx context.Context, arg GetOpenGuestJoinParams) (GuestJoin, error)
 	GetParticipant(ctx context.Context, id uuid.UUID) (TripParticipant, error)
 	GetParticipantByToken(ctx context.Context, inviteToken *string) (TripParticipant, error)
 	GetParticipantByTripUser(ctx context.Context, arg GetParticipantByTripUserParams) (TripParticipant, error)
@@ -139,6 +145,8 @@ type Querier interface {
 	// last_modified_by starts as the creator (recorded_by), mirroring timeline entries.
 	InsertExpense(ctx context.Context, arg InsertExpenseParams) (Expense, error)
 	InsertFriendRequest(ctx context.Context, arg InsertFriendRequestParams) error
+	InsertGuest(ctx context.Context, arg InsertGuestParams) (ExternalPayer, error)
+	InsertGuestJoin(ctx context.Context, arg InsertGuestJoinParams) (GuestJoin, error)
 	InsertModerationAction(ctx context.Context, arg InsertModerationActionParams) error
 	InsertMutedType(ctx context.Context, arg InsertMutedTypeParams) error
 	InsertNotification(ctx context.Context, arg InsertNotificationParams) (Notification, error)
@@ -187,6 +195,7 @@ type Querier interface {
 	ListEvents(ctx context.Context, arg ListEventsParams) ([]TripEvent, error)
 	ListExpenses(ctx context.Context, tripID uuid.UUID) ([]Expense, error)
 	ListExternalPayers(ctx context.Context, tripID uuid.UUID) ([]ExternalPayer, error)
+	ListGuestJoins(ctx context.Context, tripID uuid.UUID) ([]ListGuestJoinsRow, error)
 	ListIncomingRequests(ctx context.Context, userID uuid.UUID) ([]ListIncomingRequestsRow, error)
 	ListLatestPublicComments(ctx context.Context, arg ListLatestPublicCommentsParams) ([]ListLatestPublicCommentsRow, error)
 	ListLatestPublicTrips(ctx context.Context, arg ListLatestPublicTripsParams) ([]ListLatestPublicTripsRow, error)
@@ -233,14 +242,29 @@ type Querier interface {
 	ListTripShares(ctx context.Context, tripID uuid.UUID) ([]ListTripSharesRow, error)
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
 	MarkChatRead(ctx context.Context, arg MarkChatReadParams) error
+	MarkGuestJoinUndone(ctx context.Context, id uuid.UUID) error
+	// Where the guest and the account share one cost, their shares are added together, so the split is
+	// no longer even and is kept as custom amounts.
+	MarkGuestSharedByBothCustom(ctx context.Context, arg MarkGuestSharedByBothCustomParams) error
 	MarkNotificationsRead(ctx context.Context, arg MarkNotificationsReadParams) error
 	// Where both accounts share one cost, their shares are added together; the split
 	// is then no longer even, so it is kept as custom amounts.
 	MarkSharedByBothCustom(ctx context.Context, arg MarkSharedByBothCustomParams) error
+	// ─── Guest → account: a guest joins, or the owner merges a guest into someone on the trip ───────────
+	// Mirrors the account-to-account steps in participants.sql (Replace). Balances stay the same.
+	MoveGuestPayer(ctx context.Context, arg MoveGuestPayerParams) error
+	MoveGuestSettlementsFrom(ctx context.Context, arg MoveGuestSettlementsFromParams) error
+	MoveGuestSettlementsTo(ctx context.Context, arg MoveGuestSettlementsToParams) error
+	MoveGuestShares(ctx context.Context, arg MoveGuestSharesParams) error
+	// ─── Account → guest: the owner undoes a guest join ─────────────────────────────────────────────────
+	MovePayerToGuest(ctx context.Context, arg MovePayerToGuestParams) error
 	MovePoolCollector(ctx context.Context, arg MovePoolCollectorParams) error
 	MoveSettlementsFrom(ctx context.Context, arg MoveSettlementsFromParams) error
+	MoveSettlementsFromToGuest(ctx context.Context, arg MoveSettlementsFromToGuestParams) error
 	MoveSettlementsTo(ctx context.Context, arg MoveSettlementsToParams) error
+	MoveSettlementsToToGuest(ctx context.Context, arg MoveSettlementsToToGuestParams) error
 	MoveShares(ctx context.Context, arg MoveSharesParams) error
+	MoveSharesToGuest(ctx context.Context, arg MoveSharesToGuestParams) error
 	MuteTrip(ctx context.Context, arg MuteTripParams) error
 	// Sum of completed contributions into the pool.
 	PoolCollected(ctx context.Context, tripID uuid.UUID) (int64, error)

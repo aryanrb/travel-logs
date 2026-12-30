@@ -211,3 +211,217 @@ func TestGuestPagePool(t *testing.T) {
 		t.Fatal("Ramesh still owes, via the pool")
 	}
 }
+
+// nets returns every party's balance on the trip, keyed by display name.
+func nets(e *pubEnv, trip uuid.UUID) map[string]int64 {
+	e.t.Helper()
+	b, err := computeTripBalances(e.ctx, e.q, trip)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	out := map[string]int64{}
+	for _, x := range b {
+		out[x.Party.Name] = x.Net
+	}
+	return out
+}
+
+func guestCount(e *pubEnv, trip uuid.UUID) int {
+	gs, err := e.q.ListExternalPayers(e.ctx, trip)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return len(gs)
+}
+
+func TestGuestJoinMovesMoneyAndKeepsBalances(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	before := nets(e, f.trip)
+	ramesh := e.user("Ramesh T")
+	tripID, err := svc.Join(e.ctx, l.Code, ramesh)
+	if err != nil || tripID != f.trip {
+		t.Fatalf("join: %v %v", tripID, err)
+	}
+	after := nets(e, f.trip)
+	if after["Ramesh T"] != before["Ramesh Thapa"] || after["Asha Gurung"] != before["Asha Gurung"] || after["Bishal Rai"] != before["Bishal Rai"] {
+		t.Fatalf("balances changed: before %v after %v", before, after)
+	}
+	if _, ok := after["Ramesh Thapa"]; ok || guestCount(e, f.trip) != 0 {
+		t.Fatalf("the guest should be gone: %v", after)
+	}
+	_, err = svc.Page(e.ctx, l.Code)
+	wantStatus(t, err, 404)
+	p, err := e.q.GetParticipantByTripUser(e.ctx, models.GetParticipantByTripUserParams{TripID: f.trip, UserID: &ramesh})
+	if err != nil || p.Status != "accepted" || p.Role != "viewer" {
+		t.Fatalf("want an accepted viewer: %+v %v", p, err)
+	}
+	joins, err := svc.ListJoins(e.ctx, f.trip, f.owner)
+	if err != nil || len(joins) != 1 || joins[0].Name != "Ramesh Thapa" || joins[0].UserName != "Ramesh T" {
+		t.Fatalf("want the join listed for the owner: %+v %v", joins, err)
+	}
+	var n int
+	if err := e.pool.QueryRow(e.ctx, "SELECT count(*) FROM notifications WHERE user_id=$1 AND type='guest_joined' AND detail='Ramesh Thapa'", f.owner).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("want one guest_joined notification for the owner, got %d (%v)", n, err)
+	}
+}
+
+func TestGuestJoinRefusesPeopleOnTrip(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	_, err := svc.Join(e.ctx, l.Code, f.owner)
+	wantStatus(t, err, 409)
+	_, err = svc.Join(e.ctx, l.Code, f.member)
+	wantStatus(t, err, 409)
+	if guestCount(e, f.trip) != 1 {
+		t.Fatal("the guest must still be there")
+	}
+}
+
+func TestGuestJoinRefusesRemovedMember(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	gone := e.user("Gone")
+	e.participant(f.trip, gone, "viewer", "revoked")
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	_, err := svc.Join(e.ctx, l.Code, gone)
+	wantStatus(t, err, 403)
+}
+
+func TestGuestJoinPendingInviteKeepsRole(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	invited := e.user("Invited")
+	e.participant(f.trip, invited, "collaborator", "pending")
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	if _, err := svc.Join(e.ctx, l.Code, invited); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := e.q.GetParticipantByTripUser(e.ctx, models.GetParticipantByTripUserParams{TripID: f.trip, UserID: &invited})
+	if p.Status != "accepted" || p.Role != "collaborator" {
+		t.Fatalf("want accepted collaborator, got %s %s", p.Status, p.Role)
+	}
+}
+
+func TestGuestMergeIntoMember(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	// A repayment from Ramesh to Asha that becomes one to herself once merged.
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO settlements (trip_id, from_external_id, to_user_id, amount, status, recorded_by, settled_date)
+		VALUES ($1,$2,$3,100,'completed',$3,current_date)`, f.trip, f.guest, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	before := nets(e, f.trip)
+	svc := NewGuestService()
+	err := svc.Merge(e.ctx, f.trip, f.guest, f.owner, f.member) // a member, not the owner, asking
+	wantStatus(t, err, 403)
+	if err := svc.Merge(e.ctx, f.trip, f.guest, f.owner, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	after := nets(e, f.trip)
+	if after["Asha Gurung"] != before["Asha Gurung"]+before["Ramesh Thapa"] || after["Bishal Rai"] != before["Bishal Rai"] {
+		t.Fatalf("merged balance should be the sum: before %v after %v", before, after)
+	}
+	var jeepShare int64
+	var method string
+	if err := e.pool.QueryRow(e.ctx, `SELECT s.amount, e.split_method FROM expense_shares s JOIN expenses e ON e.id=s.expense_id
+		WHERE e.trip_id=$1 AND e.title='Jeep' AND s.user_id=$2`, f.trip, f.owner).Scan(&jeepShare, &method); err != nil || jeepShare != 600 || method != "custom" {
+		t.Fatalf("shared jeep: want Asha's share 600 and a custom split, got %d %s (%v)", jeepShare, method, err)
+	}
+	var self int
+	_ = e.pool.QueryRow(e.ctx, "SELECT count(*) FROM settlements WHERE trip_id=$1 AND from_user_id=to_user_id", f.trip).Scan(&self)
+	if self != 0 || guestCount(e, f.trip) != 0 {
+		t.Fatalf("self-repayment and guest should be gone (self %d, guests %d)", self, guestCount(e, f.trip))
+	}
+	stranger := e.user("Stranger")
+	g2, _ := e.q.UpsertExternalPayer(e.ctx, models.UpsertExternalPayerParams{TripID: f.trip, Name: "Sita"})
+	err = svc.Merge(e.ctx, f.trip, g2.ID, stranger, f.owner)
+	wantStatus(t, err, 400)
+}
+
+func TestGuestJoinUndo(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	before := nets(e, f.trip)
+	ramesh := e.user("Ramesh T")
+	if _, err := svc.Join(e.ctx, l.Code, ramesh); err != nil {
+		t.Fatal(err)
+	}
+	// After joining he records a repayment to Asha; undo hands it back to the guest too.
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO settlements (trip_id, from_user_id, to_user_id, amount, status, recorded_by, settled_date)
+		VALUES ($1,$2,$3,100,'completed',$2,current_date)`, f.trip, ramesh, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	joins, _ := svc.ListJoins(e.ctx, f.trip, f.owner)
+	err := svc.Undo(e.ctx, f.trip, joins[0].ID, f.member)
+	wantStatus(t, err, 403)
+	if err := svc.Undo(e.ctx, f.trip, joins[0].ID, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	after := nets(e, f.trip)
+	if after["Ramesh Thapa"] != before["Ramesh Thapa"]+100 || after["Asha Gurung"] != before["Asha Gurung"]-100 {
+		t.Fatalf("undo should give the guest everything back: before %v after %v", before, after)
+	}
+	if _, ok := after["Ramesh T"]; ok {
+		t.Fatalf("the account should hold nothing on the trip: %v", after)
+	}
+	gs, _ := e.q.ListExternalPayers(e.ctx, f.trip)
+	if len(gs) != 1 || gs[0].Contact == nil || *gs[0].Contact != "+977 9800000000" {
+		t.Fatalf("want the guest back with their contact: %+v", gs)
+	}
+	p, _ := e.q.GetParticipantByTripUser(e.ctx, models.GetParticipantByTripUserParams{TripID: f.trip, UserID: &ramesh})
+	if p.Status != "revoked" {
+		t.Fatalf("want the account removed, got %s", p.Status)
+	}
+	err = svc.Undo(e.ctx, f.trip, joins[0].ID, f.owner)
+	wantStatus(t, err, 404)
+	if left, _ := svc.ListJoins(e.ctx, f.trip, f.owner); len(left) != 0 {
+		t.Fatalf("an undone join is no longer listed: %+v", left)
+	}
+}
+
+func TestGuestJoinUndoNameTaken(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	ramesh := e.user("Ramesh T")
+	if _, err := svc.Join(e.ctx, l.Code, ramesh); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.q.UpsertExternalPayer(e.ctx, models.UpsertExternalPayerParams{TripID: f.trip, Name: "Ramesh Thapa"}); err != nil {
+		t.Fatal(err)
+	}
+	joins, _ := svc.ListJoins(e.ctx, f.trip, f.owner)
+	if err := svc.Undo(e.ctx, f.trip, joins[0].ID, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := nets(e, f.trip)["Ramesh Thapa (2)"]; !ok {
+		t.Fatalf("want the restored guest under a free name: %v", nets(e, f.trip))
+	}
+}
+
+func TestGuestJoinUndoRefusedForPoolCollector(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	ramesh := e.user("Ramesh T")
+	if _, err := svc.Join(e.ctx, l.Code, ramesh); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(e.ctx, "INSERT INTO trip_pools (trip_id, collector_id, per_person) VALUES ($1,$2,1000)", f.trip, ramesh); err != nil {
+		t.Fatal(err)
+	}
+	joins, _ := svc.ListJoins(e.ctx, f.trip, f.owner)
+	err := svc.Undo(e.ctx, f.trip, joins[0].ID, f.owner)
+	wantStatus(t, err, 409)
+}

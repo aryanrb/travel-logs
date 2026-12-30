@@ -127,6 +127,7 @@ func Load(router *echo.Group) {
 	m.GET("/appeals", mod.Appeals)
 	m.POST("/appeals/:id/reject", mod.RejectAppeal)
 
+	p.POST("/guests/:code/join", guests.Join) // take over a guest's spot from their link
 	t := p.Group("/trips")
 	t.POST("", th.Create)
 	t.GET("", th.List)
@@ -165,6 +166,9 @@ func Load(router *echo.Group) {
 
 	// RSVP invite links (organiser = trip owner)
 	t.GET("/:id/guests/:guestId/link", guests.Link)
+	t.POST("/:id/guests/:guestId/merge", guests.Merge)
+	t.GET("/:id/guest-joins", guests.Joins)
+	t.POST("/:id/guest-joins/:joinId/undo", guests.Undo)
 	t.POST("/:id/guests/:guestId/link/reset", guests.ResetLink)
 	t.GET("/:id/card-link", cards.Show)
 	t.POST("/:id/card-link", cards.Create)

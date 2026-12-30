@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -262,4 +263,235 @@ func (s *GuestService) Cover(ctx context.Context, code string) (io.ReadCloser, s
 		return nil, "", apperror.FromDB(err)
 	}
 	return fetchCover(ctx, trip.CoverImage)
+}
+
+// moveGuestToUser hands a guest's expenses paid, shares and repayments to an account, adding shares
+// together where both are on one cost and dropping repayments between them, then deletes the guest.
+// Balances stay the same. Runs inside the caller's transaction.
+func moveGuestToUser(ctx context.Context, qtx *models.Queries, tripID, guestID, userID uuid.UUID) error {
+	g, u := &guestID, &userID
+	steps := []func() error{
+		func() error {
+			return qtx.MoveGuestPayer(ctx, models.MoveGuestPayerParams{TripID: tripID, GuestID: g, UserID: u})
+		},
+		func() error {
+			return qtx.MarkGuestSharedByBothCustom(ctx, models.MarkGuestSharedByBothCustomParams{TripID: tripID, GuestID: g, UserID: u})
+		},
+		func() error {
+			return qtx.AddGuestSharesSharedByBoth(ctx, models.AddGuestSharesSharedByBothParams{TripID: tripID, GuestID: g, UserID: u})
+		},
+		func() error {
+			return qtx.DeleteGuestSharesSharedByBoth(ctx, models.DeleteGuestSharesSharedByBothParams{TripID: tripID, GuestID: g, UserID: u})
+		},
+		func() error {
+			return qtx.MoveGuestShares(ctx, models.MoveGuestSharesParams{TripID: tripID, GuestID: g, UserID: u})
+		},
+		func() error {
+			return qtx.MoveGuestSettlementsFrom(ctx, models.MoveGuestSettlementsFromParams{TripID: tripID, GuestID: g, UserID: u})
+		},
+		func() error {
+			return qtx.MoveGuestSettlementsTo(ctx, models.MoveGuestSettlementsToParams{TripID: tripID, GuestID: g, UserID: u})
+		},
+		func() error {
+			_, err := qtx.DeleteSelfSettlements(ctx, models.DeleteSelfSettlementsParams{TripID: tripID, UserID: u})
+			return err
+		},
+		func() error { return qtx.DeleteGuest(ctx, guestID) },
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return apperror.FromDB(err)
+		}
+	}
+	return nil
+}
+
+// Join: the signed-in person takes over the guest's spot from the guest's link. They become a member
+// (viewer, or the role of an invite they were waiting on), the guest's money records move to them, and
+// the owner is told and can undo it. Someone already on the trip can't (409): the owner merges instead.
+// Someone removed from the trip can't come back this way (403).
+func (s *GuestService) Join(ctx context.Context, code string, userID uuid.UUID) (uuid.UUID, error) {
+	g, err := s.byCode(ctx, code)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	trip, err := s.q.GetTrip(ctx, g.TripID)
+	if err != nil {
+		return uuid.Nil, apperror.FromDB(err)
+	}
+	onTrip := apperror.Conflict("you're already on this trip, so this link is for " + publicMemberName(g.Name, false) + ". Send it to them")
+	if userID == trip.OwnerID {
+		return uuid.Nil, onTrip
+	}
+	p, err := s.q.GetParticipantByTripUser(ctx, models.GetParticipantByTripUserParams{TripID: trip.ID, UserID: &userID})
+	hasRow := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, apperror.FromDB(err)
+	}
+	if hasRow && p.Status == "accepted" {
+		return uuid.Nil, onTrip
+	}
+	if hasRow && p.Status == "revoked" {
+		return uuid.Nil, apperror.Forbidden("you were removed from this trip. Ask the organiser to add you again")
+	}
+
+	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+		if hasRow {
+			if err := qtx.AcceptParticipant(ctx, p.ID); err != nil {
+				return nil, apperror.FromDB(err)
+			}
+		} else {
+			tok := uuid.NewString()
+			np, err := qtx.InsertParticipant(ctx, models.InsertParticipantParams{TripID: trip.ID, UserID: &userID, Role: "viewer", Status: "accepted", InviteToken: &tok})
+			if err != nil {
+				return nil, apperror.FromDB(err)
+			}
+			if err := qtx.AcceptParticipant(ctx, np.ID); err != nil {
+				return nil, apperror.FromDB(err)
+			}
+		}
+		if err := moveGuestToUser(ctx, qtx, trip.ID, g.ID, userID); err != nil {
+			return nil, err
+		}
+		if _, err := qtx.InsertGuestJoin(ctx, models.InsertGuestJoinParams{TripID: trip.ID, UserID: userID, Name: g.Name, Contact: g.Contact}); err != nil {
+			return nil, apperror.FromDB(err)
+		}
+		return &activity{TripID: trip.ID, Action: "updated", SubjectType: "participant", SubjectID: &userID,
+			Data: eventData{Title: g.Name + " joined"}}, nil
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	name := g.Name
+	notify(ctx, s.q, notifyParams{UserID: trip.OwnerID, Type: "guest_joined", ActorID: &userID, TripID: &trip.ID, Detail: &name})
+	return trip.ID, nil
+}
+
+// Merge hands a guest's records to the owner or an accepted member, for a guest who already has an
+// account on the trip. Owner only; balances stay the same.
+func (s *GuestService) Merge(ctx context.Context, tripID, guestID, toUserID, userID uuid.UUID) error {
+	trip, err := requireOwner(ctx, s.q, tripID, userID)
+	if err != nil {
+		return err
+	}
+	g, err := s.guestInTrip(ctx, tripID, guestID)
+	if err != nil {
+		return err
+	}
+	if toUserID != trip.OwnerID {
+		p, err := s.q.GetParticipantByTripUser(ctx, models.GetParticipantByTripUserParams{TripID: tripID, UserID: &toUserID})
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && p.Status != "accepted") {
+			return apperror.BadRequest("choose someone on this trip")
+		}
+		if err != nil {
+			return apperror.FromDB(err)
+		}
+	}
+	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+		if err := moveGuestToUser(ctx, qtx, tripID, g.ID, toUserID); err != nil {
+			return nil, err
+		}
+		toName := "someone on the trip"
+		if u, err := qtx.GetUserByID(ctx, toUserID); err == nil {
+			toName = u.Name
+		}
+		return &activity{TripID: tripID, Action: "updated", SubjectType: "participant", SubjectID: &toUserID,
+			Data: eventData{Title: g.Name + " → " + toName}}, nil
+	})
+}
+
+// ListJoins lists guests who joined from their link and haven't been undone (owner only).
+func (s *GuestService) ListJoins(ctx context.Context, tripID, userID uuid.UUID) ([]types.GuestJoinResponse, error) {
+	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListGuestJoins(ctx, tripID)
+	if err != nil {
+		return nil, apperror.FromDB(err)
+	}
+	out := make([]types.GuestJoinResponse, len(rows))
+	for i, r := range rows {
+		out[i] = types.GuestJoinResponse{ID: r.ID, Name: r.Name, UserID: r.UserID, UserName: r.UserName, CreatedAt: r.CreatedAt}
+	}
+	return out, nil
+}
+
+// Undo reverses a guest join: everything the account holds on the trip (including what it added since
+// joining) goes back to a guest with the original name and contact, and the account is removed. Owner
+// only. Refused while the account collects the trip's pool, since a guest can't.
+func (s *GuestService) Undo(ctx context.Context, tripID, joinID, userID uuid.UUID) error {
+	if _, err := requireOwner(ctx, s.q, tripID, userID); err != nil {
+		return err
+	}
+	j, err := s.q.GetOpenGuestJoin(ctx, models.GetOpenGuestJoinParams{ID: joinID, TripID: tripID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperror.NotFound("that join was already undone")
+	}
+	if err != nil {
+		return apperror.FromDB(err)
+	}
+	if pool, err := s.q.GetPool(ctx, tripID); err == nil && pool.CollectorID == j.UserID {
+		return apperror.Conflict("they collect the trip's pool. Make someone else the collector first")
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return apperror.FromDB(err)
+	}
+	guests, err := s.q.ListExternalPayers(ctx, tripID)
+	if err != nil {
+		return apperror.FromDB(err)
+	}
+	name := freeGuestName(j.Name, guests)
+
+	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+		g, err := qtx.InsertGuest(ctx, models.InsertGuestParams{TripID: tripID, Name: name, Contact: j.Contact})
+		if err != nil {
+			return nil, apperror.FromDB(err)
+		}
+		gid, uid := &g.ID, &j.UserID
+		steps := []func() error{
+			func() error {
+				return qtx.MovePayerToGuest(ctx, models.MovePayerToGuestParams{TripID: tripID, GuestID: gid, UserID: uid})
+			},
+			func() error {
+				return qtx.MoveSharesToGuest(ctx, models.MoveSharesToGuestParams{TripID: tripID, GuestID: gid, UserID: uid})
+			},
+			func() error {
+				return qtx.MoveSettlementsFromToGuest(ctx, models.MoveSettlementsFromToGuestParams{TripID: tripID, GuestID: gid, UserID: uid})
+			},
+			func() error {
+				return qtx.MoveSettlementsToToGuest(ctx, models.MoveSettlementsToToGuestParams{TripID: tripID, GuestID: gid, UserID: uid})
+			},
+			func() error { return qtx.MarkGuestJoinUndone(ctx, j.ID) },
+		}
+		for _, step := range steps {
+			if err := step(); err != nil {
+				return nil, apperror.FromDB(err)
+			}
+		}
+		p, err := qtx.GetParticipantByTripUser(ctx, models.GetParticipantByTripUserParams{TripID: tripID, UserID: uid})
+		if err == nil {
+			if err := qtx.SetParticipantStatus(ctx, models.SetParticipantStatusParams{Status: "revoked", ID: p.ID, TripID: tripID}); err != nil {
+				return nil, apperror.FromDB(err)
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperror.FromDB(err)
+		}
+		return &activity{TripID: tripID, Action: "updated", SubjectType: "participant", SubjectID: uid,
+			Data: eventData{Title: "Undid " + j.Name + " joining"}}, nil
+	})
+}
+
+// freeGuestName is name, or "name (2)", "name (3)"… when another guest on the trip already has it.
+func freeGuestName(name string, guests []models.ExternalPayer) string {
+	taken := make(map[string]bool, len(guests))
+	for _, g := range guests {
+		taken[g.Name] = true
+	}
+	if !taken[name] {
+		return name
+	}
+	for n := 2; ; n++ {
+		if c := name + " (" + strconv.Itoa(n) + ")"; !taken[c] {
+			return c
+		}
+	}
 }

@@ -121,6 +121,10 @@ it and reply **Going / Maybe / Can't go**.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/v1/trips/:id/guests/:guestId/link` | collaborator+ | A guest's private link code `{code}` (22 characters), made the first time and reused after. The web app shares it as `/g/<code>`. |
+| POST | `/v1/trips/:id/guests/:guestId/merge` | owner | Body `{user_id}`: hand a guest's expenses, shares and repayments to the owner or an accepted member (shares on one cost are added together and the split becomes custom; repayments between them are dropped), then remove the guest. Balances stay the same. **400** when that person isn't on the trip. |
+| GET | `/v1/trips/:id/guest-joins` | owner | Guests who joined from their link and haven't been undone: `[{id, name, user_id, user_name, created_at}]`, newest first. |
+| POST | `/v1/trips/:id/guest-joins/:joinId/undo` | owner | Undo a guest join: everything the account holds on the trip (including what it added since) goes back to a guest with the original name and contact (`"Name (2)"` if that name is taken now), and the account is removed. **404** if already undone; **409** while the account collects the trip's pool. |
+| POST | `/v1/guests/:code/join` | signed in | Take over a guest's spot from their link: become a member (viewer, or the role of a pending invite), the guest's money records move to you, the guest and their link are gone, and the owner gets a `guest_joined` notification (`detail` = the guest's name). Returns `{trip_id}`. **409** when already on the trip (owner or accepted member); **403** when removed from it; **404** for a dead link. |
 | POST | `/v1/trips/:id/guests/:guestId/link/reset` | owner | A new code `{code}` for the guest; the old link stops working. |
 | GET | `/v1/trips/:id/card-link` | viewer+ | The trip's card code `{code}`, or **404** when it has none. |
 | POST | `/v1/trips/:id/card-link` | viewer+ | The trip's picture-card code `{code}` (22 characters), made the first time and reused after. The web app shares it as `/c/<code>`. **422** until the trip has ended (its end date is before today in `REMINDER_TZ`). |

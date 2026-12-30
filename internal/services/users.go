@@ -189,6 +189,7 @@ func (s *UserService) Me(ctx context.Context, userID uuid.UUID) (*types.PublicUs
 	pu := publicUser(u)
 	pu.IsModerator = &u.IsModerator
 	pu.PaymentQR, pu.PaymentNote = u.PaymentQr, u.PaymentNote
+	pu.CreatedAt = &u.CreatedAt
 	if pu.Restriction, err = NewAppealService().MyRestriction(ctx, userID); err != nil {
 		return nil, err
 	}

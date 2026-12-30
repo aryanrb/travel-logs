@@ -88,6 +88,8 @@ type PublicUser struct {
 	// How they like to be paid back. Set only by GET /me; others see it per trip.
 	PaymentQR   *string `json:"payment_qr,omitempty"`
 	PaymentNote *string `json:"payment_note,omitempty"`
+	// When the account was made. Set only by GET /me.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
 // PaymentInput sets both payment fields; an empty or missing value clears that one.

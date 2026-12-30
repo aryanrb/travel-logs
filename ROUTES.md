@@ -36,7 +36,7 @@ the contract for the frontend.
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/v1/auth/google` | public | Google sign-in/up. Body `{id_token}` (ID token from the Google Sign-In SDK). Verified against `GOOGLE_CLIENT_ID`; existing email logs in, new email signs up. Returns `{token, user}`. |
-| GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio, is_moderator}`, plus `restriction` `{status, reason, note, since, subject, appeal, can_appeal, can_appeal_at}` while suspended or banned (omitted when active). Only `/me` returns these two fields. |
+| GET | `/v1/me` | user | Current user profile `{id, name, email, photo_url, bio, is_moderator, created_at}`, plus `restriction` `{status, reason, note, since, subject, appeal, can_appeal, can_appeal_at}` while suspended or banned (omitted when active). Only `/me` returns `is_moderator`, `created_at` and `restriction`. |
 | PUT | `/v1/me` | user | Update profile. Body `{name, photo_url?, bio?}`. `photo_url` must be an `https://` URL; `""` clears it. `bio` ≤ 160 chars; `""` clears it. (PUT /me is a partial update: an omitted `photo_url` or `bio` is left as it is.) |
 | PUT | `/v1/me/payment` | user | How you like to be paid back. Body `{payment_qr?, payment_note?}`; both are replaced, and an empty or missing value clears that one. `payment_qr` must be an `https://` image URL; `payment_note` ≤ 120 chars (e.g. "Khalti 98XXXXXXXX"). `GET /v1/me` returns both. Never shown on public pages. |
 

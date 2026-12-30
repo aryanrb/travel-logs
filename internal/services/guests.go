@@ -92,7 +92,11 @@ func (s *GuestService) byCode(ctx context.Context, code string) (models.External
 
 // Page is what the guest sees from their link: their balance and who to pay, the costs they're part of,
 // the plan and who's going. Names are first names only; nothing else about other people.
-func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageResponse, error) {
+func (s *GuestService) Page(ctx context.Context, code string, viewer *uuid.UUID) (*types.GuestPageResponse, error) {
+	res, _, err := s.page(ctx, code)
+	if err != nil || viewer == nil {
+		return res, err
+	}
 	g, err := s.byCode(ctx, code)
 	if err != nil {
 		return nil, err
@@ -101,9 +105,36 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 	if err != nil {
 		return nil, apperror.FromDB(err)
 	}
+	if *viewer == trip.OwnerID {
+		res.Viewer = "on_trip"
+		return res, nil
+	}
+	p, err := s.q.GetParticipantByTripUser(ctx, models.GetParticipantByTripUserParams{TripID: trip.ID, UserID: viewer})
+	switch {
+	case err == nil && p.Status == "accepted":
+		res.Viewer = "on_trip"
+	case err == nil && p.Status == "revoked":
+		res.Viewer = "removed"
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return nil, apperror.FromDB(err)
+	}
+	return res, nil
+}
+
+// page builds the guest page, plus the original address of each pay line's uploaded QR (nil when none),
+// which the page itself never shows.
+func (s *GuestService) page(ctx context.Context, code string) (*types.GuestPageResponse, []*string, error) {
+	g, err := s.byCode(ctx, code)
+	if err != nil {
+		return nil, nil, err
+	}
+	trip, err := s.q.GetTrip(ctx, g.TripID)
+	if err != nil {
+		return nil, nil, apperror.FromDB(err)
+	}
 	rawDests, err := s.q.ListDestinations(ctx, trip.ID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	cover, coverPath := trip.CoverImage, (*string)(nil)
 	if _, uploaded := cardCoverSource(trip.CoverImage); uploaded {
@@ -111,7 +142,7 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 		cover, coverPath = nil, &p
 	}
 	res := &types.GuestPageResponse{
-		Guest: types.GuestPageGuest{Name: g.Name},
+		Guest: types.GuestPageGuest{Name: publicMemberName(g.Name, false)},
 		Trip: types.TripCardTrip{
 			Title: trip.Title, CoverImage: cover, CoverPath: coverPath, TripType: trip.TripType, StartLocation: trip.StartLocation,
 			StartDate: types.DateFromPtr(trip.StartDate), EndDate: types.DateFromPtr(trip.EndDate), Currency: trip.Currency,
@@ -130,11 +161,11 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 	// Names as a guest may see them: first names, "A traveller" for members who hid theirs.
 	parts, err := s.q.ListParticipants(ctx, trip.ID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	owner, err := s.q.GetUserByID(ctx, trip.OwnerID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	userName := map[uuid.UUID]string{trip.OwnerID: publicMemberName(owner.Name, false)}
 	if trip.OwnerGoing {
@@ -155,7 +186,7 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 	}
 	guests, err := s.q.ListExternalPayers(ctx, trip.ID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	for _, x := range guests {
 		res.Going = append(res.Going, types.GuestPerson{Name: publicMemberName(x.Name, false)})
@@ -173,7 +204,7 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 	// Money, settled the same way as the Balances screen.
 	balances, err := computeTripBalances(ctx, s.q, trip.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	me := types.Party{Type: "external", ID: g.ID}
 	for _, b := range balances {
@@ -181,9 +212,10 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 			res.Net = b.Net
 		}
 	}
+	// Repayments waiting to be confirmed count already, as they do on the Balances screen.
 	setts, err := s.q.ListSettlements(ctx, trip.ID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	r := newPartyResolver(ctx, s.q)
 	var pending []transfer
@@ -197,25 +229,42 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 		if _, ok := mkKey(st.ToUserID, st.ToExternalID); !ok {
 			continue
 		}
-		pending = append(pending, transfer{From: r.party(st.FromUserID, st.FromExternalID), To: r.party(st.ToUserID, st.ToExternalID), Amount: st.Amount})
+		t := transfer{From: r.party(st.FromUserID, st.FromExternalID), To: r.party(st.ToUserID, st.ToExternalID), Amount: st.Amount}
+		pending = append(pending, t)
+		if t.From.Type == me.Type && t.From.ID == me.ID {
+			res.Net += t.Amount
+			res.Waiting += t.Amount
+		}
+		if t.To.Type == me.Type && t.To.ID == me.ID {
+			res.Net -= t.Amount
+		}
 	}
 	var pool *poolInfo
 	if p, err := s.q.GetPool(ctx, trip.ID); err == nil {
 		pool = &poolInfo{CollectorID: p.CollectorID, PerPerson: p.PerPerson}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
+	var qrs []*string
 	isMe := func(p types.Party) bool { return p.Type == me.Type && p.ID == me.ID }
 	for _, t := range settleTransfers(balances, pending, pool) {
 		switch {
 		case isMe(t.From):
 			line := types.GuestPay{ToName: nameOf(t.To), Amount: t.Amount}
+			var qr *string
 			if t.To.Type == "user" {
 				if u, err := s.q.GetUserByID(ctx, t.To.ID); err == nil {
-					line.PaymentQR, line.PaymentNote = u.PaymentQr, u.PaymentNote
+					line.PaymentNote = u.PaymentNote
+					if src, uploaded := cardCoverSource(u.PaymentQr); uploaded {
+						path := "/v1/public/guests/" + code + "/qr/" + strconv.Itoa(len(res.Pay))
+						line.PaymentQRPath, qr = &path, &src
+					} else {
+						line.PaymentQR = u.PaymentQr
+					}
 				}
 			}
 			res.Pay = append(res.Pay, line)
+			qrs = append(qrs, qr)
 		case isMe(t.To):
 			res.Receive = append(res.Receive, types.GuestReceive{FromName: nameOf(t.From), Amount: t.Amount})
 		}
@@ -224,11 +273,11 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 	// The costs the guest is part of.
 	expenses, err := s.q.ListExpenses(ctx, trip.ID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	shares, err := s.q.ListSharesForTrip(ctx, trip.ID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	mine := map[uuid.UUID]int64{}
 	for _, sh := range shares {
@@ -244,12 +293,33 @@ func (s *GuestService) Page(ctx context.Context, code string) (*types.GuestPageR
 
 	entries, err := s.q.ListEntries(ctx, trip.ID)
 	if err != nil {
-		return nil, apperror.FromDB(err)
+		return nil, nil, apperror.FromDB(err)
 	}
 	for _, e := range entries {
 		res.Plan = append(res.Plan, types.GuestPlanEntry{Date: types.Date(e.EntryDate), Time: e.EntryTime, Title: e.Title, Location: e.Location, Planned: e.Planned})
 	}
-	return res, nil
+	return res, qrs, nil
+}
+
+// qrSource is the original address of pay line n's uploaded QR.
+func (s *GuestService) qrSource(ctx context.Context, code string, n int) (string, error) {
+	_, qrs, err := s.page(ctx, code)
+	if err != nil {
+		return "", err
+	}
+	if n < 0 || n >= len(qrs) || qrs[n] == nil {
+		return "", apperror.NotFound("there's no QR code here")
+	}
+	return *qrs[n], nil
+}
+
+// QR streams pay line n's uploaded payment QR, so its address (which names its uploader) stays private.
+func (s *GuestService) QR(ctx context.Context, code string, n int) (io.ReadCloser, string, error) {
+	src, err := s.qrSource(ctx, code, n)
+	if err != nil {
+		return nil, "", err
+	}
+	return fetchImage(ctx, src)
 }
 
 // Cover streams the trip's uploaded cover for the guest page.
@@ -328,6 +398,18 @@ func (s *GuestService) Join(ctx context.Context, code string, userID uuid.UUID) 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, apperror.FromDB(err)
 	}
+	// Invited by email and not accepted yet: accept that invitation (with its role) rather than adding a
+	// second row for the same person.
+	emailInvite := false
+	if !hasRow {
+		if u, err := s.q.GetUserByID(ctx, userID); err == nil {
+			if inv, err := s.q.GetPendingEmailInvite(ctx, models.GetPendingEmailInviteParams{TripID: trip.ID, Email: u.Email}); err == nil {
+				p, hasRow, emailInvite = inv, true, true
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return uuid.Nil, apperror.FromDB(err)
+			}
+		}
+	}
 	if hasRow && p.Status == "accepted" {
 		return uuid.Nil, onTrip
 	}
@@ -336,7 +418,18 @@ func (s *GuestService) Join(ctx context.Context, code string, userID uuid.UUID) 
 	}
 
 	err = inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
-		if hasRow {
+		// Lock the guest first: whoever gets here second finds the guest gone and the link dead.
+		if _, err := qtx.LockGuestByCode(ctx, models.LockGuestByCodeParams{ID: g.ID, GuestCode: &code}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, apperror.NotFound("this link isn't working")
+			}
+			return nil, apperror.FromDB(err)
+		}
+		if emailInvite {
+			if err := qtx.ClaimParticipant(ctx, models.ClaimParticipantParams{UserID: &userID, ID: p.ID}); err != nil {
+				return nil, apperror.FromDB(err)
+			}
+		} else if hasRow {
 			if err := qtx.AcceptParticipant(ctx, p.ID); err != nil {
 				return nil, apperror.FromDB(err)
 			}
@@ -388,6 +481,13 @@ func (s *GuestService) Merge(ctx context.Context, tripID, guestID, toUserID, use
 		}
 	}
 	return inTx(ctx, s.db, s.q, userID, func(qtx *models.Queries) (*activity, error) {
+		// Lock the guest: a guest joining from their link at the same moment can't take it too.
+		if _, err := qtx.LockGuestInTrip(ctx, models.LockGuestInTripParams{ID: g.ID, TripID: tripID}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, apperror.NotFound("that person isn't on this trip any more")
+			}
+			return nil, apperror.FromDB(err)
+		}
 		if err := moveGuestToUser(ctx, qtx, tripID, g.ID, toUserID); err != nil {
 			return nil, err
 		}

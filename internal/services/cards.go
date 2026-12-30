@@ -203,6 +203,12 @@ func fetchCover(ctx context.Context, cover *string) (io.ReadCloser, string, erro
 	if !ok {
 		return nil, "", apperror.NotFound("there's no uploaded cover")
 	}
+	return fetchImage(ctx, src)
+}
+
+// fetchImage streams an ImageKit image (JPEG or PNG, size-capped) from an address already checked by
+// cardCoverSource.
+func fetchImage(ctx context.Context, src string) (io.ReadCloser, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
 		return nil, "", err

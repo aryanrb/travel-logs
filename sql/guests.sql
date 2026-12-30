@@ -95,3 +95,20 @@ SELECT * FROM guest_joins WHERE id = @id AND trip_id = @trip_id AND undone_at IS
 
 -- name: MarkGuestJoinUndone :exec
 UPDATE guest_joins SET undone_at = now() WHERE id = @id;
+
+-- name: LockGuestByCode :one
+-- Joining locks the guest first, so two people tapping one link at once can't both take it over.
+SELECT * FROM external_payers WHERE id = @id AND guest_code = @guest_code FOR UPDATE;
+
+-- name: LockGuestInTrip :one
+SELECT * FROM external_payers WHERE id = @id AND trip_id = @trip_id FOR UPDATE;
+
+-- name: GetPendingEmailInvite :one
+-- An invitation by email that hasn't been accepted yet (user_id is set only on accepting).
+SELECT * FROM trip_participants
+WHERE trip_id = @trip_id AND user_id IS NULL AND status = 'pending' AND lower(invited_email) = lower(@email)
+ORDER BY created_at
+LIMIT 1;
+
+-- name: ClaimParticipant :exec
+UPDATE trip_participants SET user_id = @user_id, status = 'accepted', accepted_at = now() WHERE id = @id;

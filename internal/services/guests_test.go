@@ -82,9 +82,9 @@ func TestGuestLinkReset(t *testing.T) {
 	if err != nil || fresh.Code == old.Code {
 		t.Fatalf("want a new code: %v", err)
 	}
-	_, err = svc.Page(e.ctx, old.Code)
+	_, err = svc.Page(e.ctx, old.Code, nil)
 	wantStatus(t, err, 404)
-	if _, err := svc.Page(e.ctx, fresh.Code); err != nil {
+	if _, err := svc.Page(e.ctx, fresh.Code, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -94,12 +94,12 @@ func TestGuestPage(t *testing.T) {
 	f := guestTrip(e)
 	svc := NewGuestService()
 	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
-	p, err := svc.Page(e.ctx, l.Code)
+	p, err := svc.Page(e.ctx, l.Code, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Guest.Name != "Ramesh Thapa" || p.Trip.Title != "Mardi Himal" || p.Net != -300 {
-		t.Fatalf("guest %q trip %q net %d; want Ramesh Thapa, Mardi Himal, -300", p.Guest.Name, p.Trip.Title, p.Net)
+	if p.Guest.Name != "Ramesh" || p.Trip.Title != "Mardi Himal" || p.Net != -300 {
+		t.Fatalf("guest %q trip %q net %d; want Ramesh (first name only), Mardi Himal, -300", p.Guest.Name, p.Trip.Title, p.Net)
 	}
 	// Balances: Asha paid 900, share 300+300 → +300; Bishal paid 300, share 300 → 0; Ramesh −300. Ramesh pays Asha.
 	if len(p.Pay) != 1 || p.Pay[0].ToName != "Asha" || p.Pay[0].Amount != 300 || len(p.Receive) != 0 {
@@ -136,7 +136,7 @@ func TestGuestPagePaymentDetails(t *testing.T) {
 	}
 	svc := NewGuestService()
 	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
-	p, _ := svc.Page(e.ctx, l.Code)
+	p, _ := svc.Page(e.ctx, l.Code, nil)
 	var toBishal *types.GuestPay
 	for i := range p.Pay {
 		if p.Pay[i].ToName == "Bishal" {
@@ -153,7 +153,7 @@ func TestGuestPageHasNoIdsOrEmails(t *testing.T) {
 	f := guestTrip(e)
 	svc := NewGuestService()
 	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
-	p, _ := svc.Page(e.ctx, l.Code)
+	p, _ := svc.Page(e.ctx, l.Code, nil)
 	raw, _ := json.Marshal(p)
 	s := string(raw)
 	for _, id := range []uuid.UUID{f.owner, f.member, f.trip, f.guest} {
@@ -161,7 +161,7 @@ func TestGuestPageHasNoIdsOrEmails(t *testing.T) {
 			t.Fatalf("guest page leaks an id: %s", s)
 		}
 	}
-	if strings.Contains(s, "@") || strings.Contains(s, "Gurung") || strings.Contains(s, "9800000000") {
+	if strings.Contains(s, "@") || strings.Contains(s, "Gurung") || strings.Contains(s, "Thapa") || strings.Contains(s, "9800000000") {
 		t.Fatalf("guest page leaks an email, surname or the guest's contact: %s", s)
 	}
 }
@@ -174,7 +174,7 @@ func TestGuestPageHidesHiddenMembers(t *testing.T) {
 	}
 	svc := NewGuestService()
 	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
-	p, _ := svc.Page(e.ctx, l.Code)
+	p, _ := svc.Page(e.ctx, l.Code, nil)
 	raw, _ := json.Marshal(p)
 	if strings.Contains(string(raw), "Bishal") {
 		t.Fatalf("a member who hid their name shows: %s", raw)
@@ -189,7 +189,7 @@ func TestGuestPageStopsWhenOwnerSuspended(t *testing.T) {
 	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET account_status='suspended' WHERE id=$1", f.owner); err != nil {
 		t.Fatal(err)
 	}
-	_, err := svc.Page(e.ctx, l.Code)
+	_, err := svc.Page(e.ctx, l.Code, nil)
 	wantStatus(t, err, 404)
 }
 
@@ -201,7 +201,7 @@ func TestGuestPagePool(t *testing.T) {
 	}
 	svc := NewGuestService()
 	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
-	p, _ := svc.Page(e.ctx, l.Code)
+	p, _ := svc.Page(e.ctx, l.Code, nil)
 	for _, x := range p.Pay {
 		if x.ToName != "Bishal" {
 			t.Fatalf("with a pool everyone pays its collector; got %+v", p.Pay)
@@ -252,7 +252,7 @@ func TestGuestJoinMovesMoneyAndKeepsBalances(t *testing.T) {
 	if _, ok := after["Ramesh Thapa"]; ok || guestCount(e, f.trip) != 0 {
 		t.Fatalf("the guest should be gone: %v", after)
 	}
-	_, err = svc.Page(e.ctx, l.Code)
+	_, err = svc.Page(e.ctx, l.Code, nil)
 	wantStatus(t, err, 404)
 	p, err := e.q.GetParticipantByTripUser(e.ctx, models.GetParticipantByTripUserParams{TripID: f.trip, UserID: &ramesh})
 	if err != nil || p.Status != "accepted" || p.Role != "viewer" {
@@ -424,4 +424,121 @@ func TestGuestJoinUndoRefusedForPoolCollector(t *testing.T) {
 	joins, _ := svc.ListJoins(e.ctx, f.trip, f.owner)
 	err := svc.Undo(e.ctx, f.trip, joins[0].ID, f.owner)
 	wantStatus(t, err, 409)
+}
+
+func TestGuestPageHidesQRAddress(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	// An uploaded QR's address names its uploader; it must be served through the backend instead.
+	qr := "https://ik.imagekit.io/demo/trip-photos/" + f.owner.String() + "/qr.png"
+	if _, err := e.pool.Exec(e.ctx, "UPDATE users SET payment_qr=$1 WHERE id=$2", qr, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	p, _ := svc.Page(e.ctx, l.Code, nil)
+	raw, _ := json.Marshal(p)
+	if strings.Contains(string(raw), f.owner.String()) || strings.Contains(string(raw), "imagekit") {
+		t.Fatalf("the QR address leaks the payee's id: %s", raw)
+	}
+	if len(p.Pay) != 1 || p.Pay[0].PaymentQRPath == nil || *p.Pay[0].PaymentQRPath != "/v1/public/guests/"+l.Code+"/qr/0" {
+		t.Fatalf("want the QR served at /v1/public/guests/<code>/qr/0; got %+v", p.Pay)
+	}
+	src, err := svc.qrSource(e.ctx, l.Code, 0)
+	if err != nil || src != qr+"?tr=w-1200,f-jpg" {
+		t.Fatalf("the backend should fetch the original QR: %q %v", src, err)
+	}
+}
+
+func TestGuestPageKnowsWhoIsLooking(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	gone, stranger := e.user("Gone"), e.user("Stranger")
+	e.participant(f.trip, gone, "viewer", "revoked")
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	for _, c := range []struct {
+		who  *uuid.UUID
+		want string
+	}{{&f.owner, "on_trip"}, {&f.member, "on_trip"}, {&gone, "removed"}, {&stranger, ""}, {nil, ""}} {
+		p, err := svc.Page(e.ctx, l.Code, c.who)
+		if err != nil || p.Viewer != c.want {
+			t.Fatalf("viewer %v: got %q (%v), want %q", c.who, p.Viewer, err, c.want)
+		}
+	}
+}
+
+func TestGuestPageCountsWaitingRepayment(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	// Ramesh owes Asha 300 and says he paid 200; Asha hasn't confirmed it yet.
+	if _, err := e.pool.Exec(e.ctx, `INSERT INTO settlements (trip_id, from_external_id, to_user_id, amount, status, recorded_by, settled_date)
+		VALUES ($1,$2,$3,200,'pending',$3,current_date)`, f.trip, f.guest, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	p, _ := svc.Page(e.ctx, l.Code, nil)
+	if p.Net != -100 || p.Waiting != 200 || len(p.Pay) != 1 || p.Pay[0].Amount != 100 {
+		t.Fatalf("want net -100 with 200 waiting and a 100 payment left; got net %d waiting %d pay %+v", p.Net, p.Waiting, p.Pay)
+	}
+}
+
+func TestGuestJoinTwiceAtOnce(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	users := make([]uuid.UUID, 6)
+	for i := range users {
+		users[i] = e.user("Tapper")
+	}
+	errs := make(chan error, len(users))
+	start := make(chan struct{})
+	for _, u := range users {
+		go func(u uuid.UUID) {
+			<-start
+			_, err := svc.Join(e.ctx, l.Code, u)
+			errs <- err
+		}(u)
+	}
+	close(start)
+	ok := 0
+	for range users {
+		if err := <-errs; err == nil {
+			ok++
+		}
+	}
+	var members, joins int
+	_ = e.pool.QueryRow(e.ctx, "SELECT count(*) FROM trip_participants WHERE trip_id=$1 AND user_id = ANY($2)", f.trip, users).Scan(&members)
+	_ = e.pool.QueryRow(e.ctx, "SELECT count(*) FROM guest_joins WHERE trip_id=$1", f.trip).Scan(&joins)
+	if ok != 1 || members != 1 || joins != 1 {
+		t.Fatalf("exactly one person may take over the guest: %d joined, %d became members, %d joins recorded", ok, members, joins)
+	}
+}
+
+func TestGuestJoinAcceptsEmailInvite(t *testing.T) {
+	e := newPubEnv(t)
+	f := guestTrip(e)
+	ramesh := e.user("Ramesh T")
+	var email string
+	if err := e.pool.QueryRow(e.ctx, "SELECT email FROM users WHERE id=$1", ramesh).Scan(&email); err != nil {
+		t.Fatal(err)
+	}
+	tok := uuid.NewString()
+	if _, err := e.q.InsertParticipant(e.ctx, models.InsertParticipantParams{TripID: f.trip, InvitedEmail: sp(strings.ToUpper(email)), Role: "collaborator", Status: "pending", InviteToken: &tok}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewGuestService()
+	l, _ := svc.Link(e.ctx, f.trip, f.guest, f.owner)
+	if _, err := svc.Join(e.ctx, l.Code, ramesh); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	var role, status string
+	_ = e.pool.QueryRow(e.ctx, "SELECT count(*) FROM trip_participants WHERE trip_id=$1 AND (user_id=$2 OR invite_token=$3)", f.trip, ramesh, tok).Scan(&rows)
+	_ = e.pool.QueryRow(e.ctx, "SELECT role, status FROM trip_participants WHERE invite_token=$1", tok).Scan(&role, &status)
+	if rows != 1 || role != "collaborator" || status != "accepted" {
+		t.Fatalf("the email invite should be accepted with its role, not a second row: rows %d, %s %s", rows, role, status)
+	}
 }

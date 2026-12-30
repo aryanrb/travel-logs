@@ -41,6 +41,20 @@ func (q *Queries) AddGuestSharesSharedByBoth(ctx context.Context, arg AddGuestSh
 	return err
 }
 
+const claimParticipant = `-- name: ClaimParticipant :exec
+UPDATE trip_participants SET user_id = $1, status = 'accepted', accepted_at = now() WHERE id = $2
+`
+
+type ClaimParticipantParams struct {
+	UserID *uuid.UUID `db:"user_id" json:"user_id"`
+	ID     uuid.UUID  `db:"id" json:"id"`
+}
+
+func (q *Queries) ClaimParticipant(ctx context.Context, arg ClaimParticipantParams) error {
+	_, err := q.db.Exec(ctx, claimParticipant, arg.UserID, arg.ID)
+	return err
+}
+
 const deleteGuest = `-- name: DeleteGuest :exec
 DELETE FROM external_payers WHERE id = $1
 `
@@ -133,6 +147,37 @@ func (q *Queries) GetOpenGuestJoin(ctx context.Context, arg GetOpenGuestJoinPara
 		&i.Contact,
 		&i.CreatedAt,
 		&i.UndoneAt,
+	)
+	return i, err
+}
+
+const getPendingEmailInvite = `-- name: GetPendingEmailInvite :one
+SELECT id, trip_id, user_id, invited_email, role, status, invite_token, created_at, accepted_at, hide_on_public FROM trip_participants
+WHERE trip_id = $1 AND user_id IS NULL AND status = 'pending' AND lower(invited_email) = lower($2)
+ORDER BY created_at
+LIMIT 1
+`
+
+type GetPendingEmailInviteParams struct {
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+	Email  string    `db:"email" json:"email"`
+}
+
+// An invitation by email that hasn't been accepted yet (user_id is set only on accepting).
+func (q *Queries) GetPendingEmailInvite(ctx context.Context, arg GetPendingEmailInviteParams) (TripParticipant, error) {
+	row := q.db.QueryRow(ctx, getPendingEmailInvite, arg.TripID, arg.Email)
+	var i TripParticipant
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.UserID,
+		&i.InvitedEmail,
+		&i.Role,
+		&i.Status,
+		&i.InviteToken,
+		&i.CreatedAt,
+		&i.AcceptedAt,
+		&i.HideOnPublic,
 	)
 	return i, err
 }
@@ -231,6 +276,53 @@ func (q *Queries) ListGuestJoins(ctx context.Context, tripID uuid.UUID) ([]ListG
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockGuestByCode = `-- name: LockGuestByCode :one
+SELECT id, trip_id, name, contact, created_at, guest_code FROM external_payers WHERE id = $1 AND guest_code = $2 FOR UPDATE
+`
+
+type LockGuestByCodeParams struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	GuestCode *string   `db:"guest_code" json:"guest_code"`
+}
+
+// Joining locks the guest first, so two people tapping one link at once can't both take it over.
+func (q *Queries) LockGuestByCode(ctx context.Context, arg LockGuestByCodeParams) (ExternalPayer, error) {
+	row := q.db.QueryRow(ctx, lockGuestByCode, arg.ID, arg.GuestCode)
+	var i ExternalPayer
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.Name,
+		&i.Contact,
+		&i.CreatedAt,
+		&i.GuestCode,
+	)
+	return i, err
+}
+
+const lockGuestInTrip = `-- name: LockGuestInTrip :one
+SELECT id, trip_id, name, contact, created_at, guest_code FROM external_payers WHERE id = $1 AND trip_id = $2 FOR UPDATE
+`
+
+type LockGuestInTripParams struct {
+	ID     uuid.UUID `db:"id" json:"id"`
+	TripID uuid.UUID `db:"trip_id" json:"trip_id"`
+}
+
+func (q *Queries) LockGuestInTrip(ctx context.Context, arg LockGuestInTripParams) (ExternalPayer, error) {
+	row := q.db.QueryRow(ctx, lockGuestInTrip, arg.ID, arg.TripID)
+	var i ExternalPayer
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.Name,
+		&i.Contact,
+		&i.CreatedAt,
+		&i.GuestCode,
+	)
+	return i, err
 }
 
 const markGuestJoinUndone = `-- name: MarkGuestJoinUndone :exec

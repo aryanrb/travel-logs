@@ -30,6 +30,7 @@ type Querier interface {
 	// Others' messages since you last read; joined/left lines don't count.
 	ChatUnread(ctx context.Context, arg ChatUnreadParams) (int32, error)
 	ClaimBudgetAlert(ctx context.Context, arg ClaimBudgetAlertParams) (int64, error)
+	ClaimParticipant(ctx context.Context, arg ClaimParticipantParams) error
 	ClaimPoolDueReminder(ctx context.Context, tripID uuid.UUID) (int64, error)
 	// Records a settle-up reminder if one is due: none yet, or fewer than max_sent and the last is old enough.
 	// 1 row means the caller should send it; 0 means not now.
@@ -111,6 +112,8 @@ type Querier interface {
 	GetParticipant(ctx context.Context, id uuid.UUID) (TripParticipant, error)
 	GetParticipantByToken(ctx context.Context, inviteToken *string) (TripParticipant, error)
 	GetParticipantByTripUser(ctx context.Context, arg GetParticipantByTripUserParams) (TripParticipant, error)
+	// An invitation by email that hasn't been accepted yet (user_id is set only on accepting).
+	GetPendingEmailInvite(ctx context.Context, arg GetPendingEmailInviteParams) (TripParticipant, error)
 	GetPhoto(ctx context.Context, id uuid.UUID) (Photo, error)
 	GetPool(ctx context.Context, tripID uuid.UUID) (TripPool, error)
 	// Returns the trip only if it is public — callers get NoRows (→ 404) otherwise,
@@ -240,6 +243,9 @@ type Querier interface {
 	ListTransport(ctx context.Context, tripID uuid.UUID) ([]Transportation, error)
 	ListTripPhotos(ctx context.Context, tripID uuid.UUID) ([]Photo, error)
 	ListTripShares(ctx context.Context, tripID uuid.UUID) ([]ListTripSharesRow, error)
+	// Joining locks the guest first, so two people tapping one link at once can't both take it over.
+	LockGuestByCode(ctx context.Context, arg LockGuestByCodeParams) (ExternalPayer, error)
+	LockGuestInTrip(ctx context.Context, arg LockGuestInTripParams) (ExternalPayer, error)
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
 	MarkChatRead(ctx context.Context, arg MarkChatReadParams) error
 	MarkGuestJoinUndone(ctx context.Context, id uuid.UUID) error

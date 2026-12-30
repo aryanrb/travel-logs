@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -59,7 +60,8 @@ func (h *GuestHandler) ResetLink(c echo.Context) error {
 
 // Page: GET /v1/public/guests/:code — what the guest sees from their link.
 func (h *GuestHandler) Page(c echo.Context) error {
-	res, err := h.svc.Page(c.Request().Context(), c.Param("code"))
+	// A signed-in visitor is told apart (already on the trip, or removed), so the page can hide its join button.
+	res, err := h.svc.Page(c.Request().Context(), c.Param("code"), auth.OptionalUserID(c))
 	if err != nil {
 		return err
 	}
@@ -137,4 +139,19 @@ func (h *GuestHandler) Undo(c echo.Context) error {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// QR: GET /v1/public/guests/:code/qr/:n — pay line n's uploaded payment QR, streamed so its address stays private.
+func (h *GuestHandler) QR(c echo.Context) error {
+	n, err := strconv.Atoi(c.Param("n"))
+	if err != nil {
+		return apperror.NotFound("there's no QR code here")
+	}
+	body, ct, err := h.svc.QR(c.Request().Context(), c.Param("code"), n)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	c.Response().Header().Set("Cache-Control", "private, no-store")
+	return c.Stream(http.StatusOK, ct, body)
 }

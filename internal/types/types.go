@@ -86,8 +86,10 @@ type PublicUser struct {
 	IsModerator *bool        `json:"is_moderator,omitempty"`
 	Restriction *Restriction `json:"restriction,omitempty"`
 	// How they like to be paid back. Set only by GET /me; others see it per trip.
-	PaymentQR   *string `json:"payment_qr,omitempty"`
-	PaymentNote *string `json:"payment_note,omitempty"`
+	// A QR linked from another site; an uploaded QR's address names its uploader, so it's served at PaymentQRPath.
+	PaymentQR     *string `json:"payment_qr,omitempty"`
+	PaymentQRPath *string `json:"payment_qr_path,omitempty"`
+	PaymentNote   *string `json:"payment_note,omitempty"`
 	// When the account was made. Set only by GET /me.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
@@ -1094,12 +1096,17 @@ type GuestPageResponse struct {
 	Guest        GuestPageGuest        `json:"guest"`
 	Trip         TripCardTrip          `json:"trip"`
 	Destinations []TripCardDestination `json:"destinations"`
-	Net          int64                 `json:"net"` // + owed to the guest, - the guest owes
-	Pay          []GuestPay            `json:"pay"`
-	Receive      []GuestReceive        `json:"receive"`
-	Expenses     []GuestExpense        `json:"expenses"`
-	Plan         []GuestPlanEntry      `json:"plan"`
-	Going        []GuestPerson         `json:"going"`
+	// Net counts repayments waiting to be confirmed, like the pay lines: + owed to the guest, - the guest owes.
+	Net int64 `json:"net"`
+	// Waiting is what the guest says they've repaid that the other person hasn't confirmed yet.
+	Waiting int64 `json:"waiting"`
+	// Viewer says who is looking, for the join button: "on_trip" (already on it), "removed", or "" (anyone else).
+	Viewer   string           `json:"viewer,omitempty"`
+	Pay      []GuestPay       `json:"pay"`
+	Receive  []GuestReceive   `json:"receive"`
+	Expenses []GuestExpense   `json:"expenses"`
+	Plan     []GuestPlanEntry `json:"plan"`
+	Going    []GuestPerson    `json:"going"`
 }
 
 type GuestPageGuest struct {
@@ -1107,10 +1114,12 @@ type GuestPageGuest struct {
 }
 
 type GuestPay struct {
-	ToName      string  `json:"to_name"`
-	Amount      int64   `json:"amount"`
-	PaymentQR   *string `json:"payment_qr,omitempty"`
-	PaymentNote *string `json:"payment_note,omitempty"`
+	ToName string `json:"to_name"`
+	Amount int64  `json:"amount"`
+	// A QR linked from another site; an uploaded QR's address names its uploader, so it's served at PaymentQRPath.
+	PaymentQR     *string `json:"payment_qr,omitempty"`
+	PaymentQRPath *string `json:"payment_qr_path,omitempty"`
+	PaymentNote   *string `json:"payment_note,omitempty"`
 }
 
 type GuestReceive struct {

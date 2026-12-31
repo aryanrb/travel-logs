@@ -32,6 +32,9 @@ FROM expenses WHERE trip_id = @trip_id AND from_pool = true;
 -- name: ConfirmSettlement :exec
 UPDATE settlements SET status = 'completed' WHERE id = @id;
 
+-- name: SetSettlementStatus :exec
+UPDATE settlements SET status = @status WHERE id = @id;
+
 -- name: PoolPayers :many
 -- Everyone asked to pay into the pool: accepted members who share costs, the
 -- owner unless only organising, never the collector; with what's confirmed and

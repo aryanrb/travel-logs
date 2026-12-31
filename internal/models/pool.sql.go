@@ -147,6 +147,20 @@ func (q *Queries) SetPoolReminded(ctx context.Context, tripID uuid.UUID) error {
 	return err
 }
 
+const setSettlementStatus = `-- name: SetSettlementStatus :exec
+UPDATE settlements SET status = $1 WHERE id = $2
+`
+
+type SetSettlementStatusParams struct {
+	Status string    `db:"status" json:"status"`
+	ID     uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *Queries) SetSettlementStatus(ctx context.Context, arg SetSettlementStatusParams) error {
+	_, err := q.db.Exec(ctx, setSettlementStatus, arg.Status, arg.ID)
+	return err
+}
+
 const upsertPool = `-- name: UpsertPool :one
 INSERT INTO trip_pools (trip_id, collector_id, per_person, due_date)
 VALUES ($1, $2, $3, $4)

@@ -307,6 +307,7 @@ type Querier interface {
 	SetPoolReminded(ctx context.Context, tripID uuid.UUID) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetReportStatus(ctx context.Context, arg SetReportStatusParams) (int64, error)
+	SetSettlementStatus(ctx context.Context, arg SetSettlementStatusParams) error
 	SetTodoDone(ctx context.Context, arg SetTodoDoneParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error

@@ -17,6 +17,8 @@ const Prefix = "/v1"
 var suspendedWrites = map[string]bool{
 	"POST " + Prefix + "/trips/:id/settlements":              true,
 	"POST " + Prefix + "/trips/:id/settlements/:sid/confirm": true,
+	"POST " + Prefix + "/trips/:id/settlements/:sid/dispute": true,
+	"POST " + Prefix + "/trips/:id/settlements/:sid/reask":   true,
 	"DELETE " + Prefix + "/trips/:id/settlements/:sid":       true,
 	"POST " + Prefix + "/me/notifications/read":              true,
 	"POST " + Prefix + "/me/appeal":                          true,
@@ -220,6 +222,8 @@ func Load(router *echo.Group) {
 	t.GET("/:id/settlements", sh.List)
 	t.POST("/:id/settlements", sh.Create)
 	t.POST("/:id/settlements/:sid/confirm", sh.Confirm)
+	t.POST("/:id/settlements/:sid/dispute", sh.Dispute)
+	t.POST("/:id/settlements/:sid/reask", sh.Reask)
 	t.DELETE("/:id/settlements/:sid", sh.Delete)
 
 	// Trip pool (optional)

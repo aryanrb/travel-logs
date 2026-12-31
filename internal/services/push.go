@@ -273,6 +273,8 @@ func pushMessage(n models.GetNotificationForPushRow) (pushPayload, bool) {
 		body, url = fmt.Sprintf("%s says they paid into the pool for %s. Confirm it once the money arrives.", who, trip), tripPath("/balances")
 	case "settlement_pending":
 		body, url = fmt.Sprintf("%s says they paid you back for %s. Confirm it once the money arrives.", who, trip), tripPath("/balances")
+	case "settlement_disputed":
+		body, url = fmt.Sprintf("%s says they didn't get your payment for %s.", who, trip), tripPath("/balances")
 	case "settlement_confirmed":
 		body, url = fmt.Sprintf("%s confirmed your repayment for %s.", who, trip), tripPath("/balances")
 	case "trip_invite":

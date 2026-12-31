@@ -307,6 +307,8 @@ type Querier interface {
 	SetPoolReminded(ctx context.Context, tripID uuid.UUID) error
 	SetRSVPStatus(ctx context.Context, arg SetRSVPStatusParams) error
 	SetReportStatus(ctx context.Context, arg SetReportStatusParams) (int64, error)
+	// Changes status only from the expected one, so a stale request can't undo a newer answer.
+	SetSettlementStatus(ctx context.Context, arg SetSettlementStatusParams) (int64, error)
 	SetTodoDone(ctx context.Context, arg SetTodoDoneParams) error
 	SetTripBudget(ctx context.Context, arg SetTripBudgetParams) error
 	SetTripPublic(ctx context.Context, arg SetTripPublicParams) error

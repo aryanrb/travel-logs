@@ -37,13 +37,33 @@ type balanceAgg struct {
 }
 
 // settlementStatus applies the confirm-on-receive rule: a settlement counts
-// (completed) only when recorded by the receiver or the trip owner (canComplete);
-// otherwise it is stored pending until confirmed, whatever was requested.
+// (completed) only when recorded by someone who may answer for the receiver
+// (canComplete); otherwise it is stored pending until confirmed, whatever was requested.
 func settlementStatus(requested string, canComplete bool) string {
 	if requested == "completed" && !canComplete {
 		return "pending"
 	}
 	return requested
+}
+
+// ownerAnswersFor reports whether the trip owner answers for a receiver who can't answer
+// themselves: an external party, or a user who isn't an accepted member of the trip.
+func ownerAnswersFor(ctx context.Context, q *models.Queries, tripID uuid.UUID, toUser *uuid.UUID) bool {
+	if toUser == nil {
+		return true
+	}
+	p, err := q.GetParticipantByTripUser(ctx, models.GetParticipantByTripUserParams{TripID: tripID, UserID: toUser})
+	return err != nil || p.Status != "accepted"
+}
+
+// mayAnswer reports whether userID may say a payment to (toUser, kind) arrived or didn't:
+// the receiver; for an ordinary repayment also the owner, when the receiver can't answer.
+// Pool contributions only by their receiver, the collector.
+func mayAnswer(ctx context.Context, q *models.Queries, tripID uuid.UUID, role string, userID uuid.UUID, toUser *uuid.UUID, kind string) bool {
+	if toUser != nil && *toUser == userID {
+		return true
+	}
+	return role == RoleOwner && kind != "contribution" && ownerAnswersFor(ctx, q, tripID, toUser)
 }
 
 func mkKey(userID, externalID *uuid.UUID) (partyKey, bool) {
@@ -213,7 +233,6 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 	}
 
 	// A contribution is money into the pool: the recipient must be the collector.
-	var collectorID *uuid.UUID
 	if kind == "contribution" {
 		pool, err := qtx.GetPool(ctx, tripID)
 		if err != nil {
@@ -222,7 +241,6 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 		if toUser == nil || *toUser != pool.CollectorID {
 			return nil, apperror.UnprocessableEntity("a contribution must be paid to the pool collector")
 		}
-		collectorID = &pool.CollectorID
 		// Pool money is the collector's to track: anyone else may only say they've
 		// paid in themselves, and not even the owner can record it for someone.
 		if userID != pool.CollectorID && (fromUser == nil || *fromUser != userID) {
@@ -230,11 +248,11 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 		}
 	}
 
-	// Money counts only once the receiver agrees it arrived: only the receiver or
-	// the trip owner may record a settlement completed (for the pool, only the
-	// collector). Anyone else's is stored pending, whatever was sent, until
-	// confirmed (core money rule).
-	canComplete := (role == RoleOwner && kind != "contribution") || (toUser != nil && *toUser == userID)
+	// Money counts only once the receiver agrees it arrived: only the receiver may
+	// record a settlement completed, or the owner for a receiver who can't answer
+	// (for the pool, only the collector). Anyone else's, the owner's own included,
+	// is stored pending, whatever was sent, until confirmed (core money rule).
+	canComplete := mayAnswer(ctx, qtx, tripID, role, userID, toUser, kind)
 	status = settlementStatus(status, canComplete)
 
 	st, err := qtx.InsertSettlement(ctx, models.InsertSettlementParams{
@@ -263,27 +281,29 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 	if err := tx.Commit(ctx); err != nil {
 		return nil, apperror.Internal("could not save settlement")
 	}
-	// A pending repayment pings whoever must confirm it. A contribution → the
-	// collector (pool_contribution); an ordinary repayment → the receiver, or the
-	// trip owner when the receiver has no account (external) or was removed.
-	switch {
-	case status != "pending":
-		// counted straight away (recorded by the receiver or owner) — no ping.
-	case kind == "contribution" && collectorID != nil:
-		notify(ctx, s.q, notifyParams{UserID: *collectorID, Type: "pool_contribution", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
-	default:
-		recipient := trip.OwnerID
-		if toUser != nil {
-			recipient = *toUser
-		}
-		notify(ctx, s.q, notifyParams{UserID: recipient, Type: "settlement_pending", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
+	if status == "pending" { // counted straight away (recorded by the receiver) — no ping.
+		notifyPending(ctx, s.q, trip, st, userID)
 	}
 	afterRepayment(ctx, s.q, tripID)
 	return &st, nil
 }
 
-// Confirm marks a pending settlement completed. Allowed for the receiver and the
-// trip owner; a pool contribution only by its receiver, the collector.
+// notifyPending asks whoever must confirm a pending payment. A contribution → the
+// collector (pool_contribution); an ordinary repayment → the receiver, or the trip
+// owner when the receiver can't answer (no account, or no longer on the trip).
+func notifyPending(ctx context.Context, q *models.Queries, trip models.Trip, st models.Settlement, actor uuid.UUID) {
+	typ, recipient := "settlement_pending", trip.OwnerID
+	switch {
+	case st.Kind == "contribution" && st.ToUserID != nil:
+		typ, recipient = "pool_contribution", *st.ToUserID
+	case !ownerAnswersFor(ctx, q, trip.ID, st.ToUserID):
+		recipient = *st.ToUserID
+	}
+	notify(ctx, q, notifyParams{UserID: recipient, Type: typ, ActorID: &actor, TripID: &trip.ID, SubjectID: &st.ID})
+}
+
+// Confirm marks a pending or disputed settlement completed. Allowed for the receiver, or the trip
+// owner when the receiver can't answer; a pool contribution only by the collector.
 func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, userID uuid.UUID) error {
 	role, _, err := requireViewer(ctx, s.q, tripID, userID)
 	if err != nil {
@@ -299,15 +319,14 @@ func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, u
 	if st.TripID != tripID {
 		return apperror.NotFound("settlement not found")
 	}
-	if st.Status != "pending" {
-		return apperror.Conflict("this settlement is not pending")
+	if st.Status != "pending" && st.Status != "disputed" {
+		return apperror.Conflict("this settlement is already confirmed")
 	}
-	isReceiver := st.ToUserID != nil && *st.ToUserID == userID
-	if st.Kind == "contribution" && !isReceiver {
-		return apperror.Forbidden("only the collector can confirm payments into the pool")
-	}
-	if role != RoleOwner && !isReceiver {
-		return apperror.Forbidden("only the recipient or the trip owner can confirm this")
+	if !mayAnswer(ctx, s.q, tripID, role, userID, st.ToUserID, st.Kind) {
+		if st.Kind == "contribution" {
+			return apperror.Forbidden("only the collector can confirm payments into the pool")
+		}
+		return apperror.Forbidden("only the person who got the money can confirm this")
 	}
 	if err := s.q.ConfirmSettlement(ctx, settlementID); err != nil {
 		return apperror.FromDB(err)
@@ -317,6 +336,75 @@ func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, u
 		notify(ctx, s.q, notifyParams{UserID: *st.FromUserID, Type: "settlement_confirmed", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
 	}
 	afterRepayment(ctx, s.q, tripID)
+	return nil
+}
+
+// loadSettlement fetches a settlement of this trip, or 404.
+func (s *SettlementService) loadSettlement(ctx context.Context, tripID, settlementID uuid.UUID) (models.Settlement, error) {
+	st, err := s.q.GetSettlement(ctx, settlementID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return st, apperror.NotFound("settlement not found")
+		}
+		return st, apperror.FromDB(err)
+	}
+	if st.TripID != tripID {
+		return st, apperror.NotFound("settlement not found")
+	}
+	return st, nil
+}
+
+// Dispute marks a pending settlement "not received": it stays, doesn't count, and the
+// payer is told. Allowed for whoever may confirm it.
+func (s *SettlementService) Dispute(ctx context.Context, tripID, settlementID, userID uuid.UUID) error {
+	role, _, err := requireViewer(ctx, s.q, tripID, userID)
+	if err != nil {
+		return err
+	}
+	st, err := s.loadSettlement(ctx, tripID, settlementID)
+	if err != nil {
+		return err
+	}
+	if st.Status != "pending" {
+		return apperror.Conflict("only a payment waiting to be confirmed can be marked not received")
+	}
+	if !mayAnswer(ctx, s.q, tripID, role, userID, st.ToUserID, st.Kind) {
+		return apperror.Forbidden("only the person who got the money can say it didn't arrive")
+	}
+	if n, err := s.q.SetSettlementStatus(ctx, models.SetSettlementStatusParams{ID: st.ID, FromStatus: "pending", ToStatus: "disputed"}); err != nil {
+		return apperror.FromDB(err)
+	} else if n == 0 {
+		return apperror.Conflict("this payment was answered in the meantime")
+	}
+	if st.FromUserID != nil {
+		notify(ctx, s.q, notifyParams{UserID: *st.FromUserID, Type: "settlement_disputed", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
+	}
+	return nil
+}
+
+// Reask puts a disputed settlement back to pending and asks the receiver again. Allowed
+// for the payer and for whoever recorded it.
+func (s *SettlementService) Reask(ctx context.Context, tripID, settlementID, userID uuid.UUID) error {
+	_, trip, err := requireViewer(ctx, s.q, tripID, userID)
+	if err != nil {
+		return err
+	}
+	st, err := s.loadSettlement(ctx, tripID, settlementID)
+	if err != nil {
+		return err
+	}
+	if st.Status != "disputed" {
+		return apperror.Conflict("only a payment marked not received can be asked about again")
+	}
+	if st.RecordedBy != userID && (st.FromUserID == nil || *st.FromUserID != userID) {
+		return apperror.Forbidden("only the payer or whoever recorded it can ask again")
+	}
+	if n, err := s.q.SetSettlementStatus(ctx, models.SetSettlementStatusParams{ID: st.ID, FromStatus: "disputed", ToStatus: "pending"}); err != nil {
+		return apperror.FromDB(err)
+	} else if n == 0 {
+		return apperror.Conflict("this payment was answered in the meantime")
+	}
+	notifyPending(ctx, s.q, trip, st, userID)
 	return nil
 }
 

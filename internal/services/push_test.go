@@ -34,6 +34,7 @@ func TestPushMessage(t *testing.T) {
 	}{
 		{"rsvp", "maybe", false, "Asha might come to Annapurna.", "/trips/" + trip.String() + "/people"},
 		{"settlement_pending", "", false, "Asha says they paid you back for Annapurna. Confirm it once the money arrives.", "/trips/" + trip.String() + "/balances"},
+		{"settlement_disputed", "", false, "Asha says they didn't get your payment for Annapurna.", "/trips/" + trip.String() + "/balances"},
 		{"pool_reminder", "", false, "Asha reminded you to pay your share into the pool for Annapurna.", "/trips/" + trip.String() + "/balances#pool"},
 		{"trip_invite", "", false, "Asha invited you to Annapurna.", "/trips#invitations"},
 		{"comment_reply", "", true, "Asha replied to your comment on Annapurna.", "/explore/" + trip.String() + "#comment-" + comment.String()},

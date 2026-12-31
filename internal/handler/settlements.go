@@ -76,6 +76,38 @@ func (h *SettlementHandler) Confirm(c echo.Context) error {
 	return responder.JSONResponse(c, "confirmed", http.StatusOK)
 }
 
+// Dispute marks a pending payment "not received".
+func (h *SettlementHandler) Dispute(c echo.Context) error {
+	tripID, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	sid, err := pathID(c, "sid")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Dispute(c.Request().Context(), tripID, sid, auth.UserID(c)); err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, "disputed", http.StatusOK)
+}
+
+// Reask puts a "not received" payment back to waiting and asks the receiver again.
+func (h *SettlementHandler) Reask(c echo.Context) error {
+	tripID, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	sid, err := pathID(c, "sid")
+	if err != nil {
+		return err
+	}
+	if err := h.svc.Reask(c.Request().Context(), tripID, sid, auth.UserID(c)); err != nil {
+		return err
+	}
+	return responder.JSONResponse(c, "pending again", http.StatusOK)
+}
+
 func (h *SettlementHandler) Delete(c echo.Context) error {
 	tripID, err := pathID(c, "id")
 	if err != nil {

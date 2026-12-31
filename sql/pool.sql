@@ -32,8 +32,9 @@ FROM expenses WHERE trip_id = @trip_id AND from_pool = true;
 -- name: ConfirmSettlement :exec
 UPDATE settlements SET status = 'completed' WHERE id = @id;
 
--- name: SetSettlementStatus :exec
-UPDATE settlements SET status = @status WHERE id = @id;
+-- name: SetSettlementStatus :execrows
+-- Changes status only from the expected one, so a stale request can't undo a newer answer.
+UPDATE settlements SET status = @to_status WHERE id = @id AND status = @from_status;
 
 -- name: PoolPayers :many
 -- Everyone asked to pay into the pool: accepted members who share costs, the

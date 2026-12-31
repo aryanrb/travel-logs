@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"travel-service/internal/models"
 	"travel-service/internal/types"
 )
 
@@ -178,4 +179,29 @@ func countType(ts []string, want string) int {
 		}
 	}
 	return n
+}
+
+// A stale "Not received" (say, from a second tab) must not overwrite a payment confirmed a
+// moment earlier: the status only changes from the state the action expects.
+func TestStatusChangeOnlyFromExpectedState(t *testing.T) {
+	e := newPubEnv(t)
+	ss := NewSettlementService()
+	owner := e.user("owner")
+	b := e.user("b")
+	trip := e.trip(owner, "Race", nil, nil)
+	e.participant(trip, b, "collaborator", "accepted")
+	st, err := ss.Create(e.ctx, trip, owner, contribInput(owner, b, 1000, "pending", "repayment"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ss.Confirm(e.ctx, trip, st.ID, b); err != nil {
+		t.Fatal(err)
+	}
+	n, err := ss.q.SetSettlementStatus(e.ctx, models.SetSettlementStatusParams{ID: st.ID, FromStatus: "pending", ToStatus: "disputed"})
+	if err != nil || n != 0 {
+		t.Fatalf("stale pending→disputed on a completed payment: rows=%d err=%v, want 0 rows", n, err)
+	}
+	if row, _ := ss.q.GetSettlement(e.ctx, st.ID); row.Status != "completed" {
+		t.Fatalf("status %q, want completed", row.Status)
+	}
 }

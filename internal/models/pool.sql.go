@@ -147,18 +147,23 @@ func (q *Queries) SetPoolReminded(ctx context.Context, tripID uuid.UUID) error {
 	return err
 }
 
-const setSettlementStatus = `-- name: SetSettlementStatus :exec
-UPDATE settlements SET status = $1 WHERE id = $2
+const setSettlementStatus = `-- name: SetSettlementStatus :execrows
+UPDATE settlements SET status = $1 WHERE id = $2 AND status = $3
 `
 
 type SetSettlementStatusParams struct {
-	Status string    `db:"status" json:"status"`
-	ID     uuid.UUID `db:"id" json:"id"`
+	ToStatus   string    `db:"to_status" json:"to_status"`
+	ID         uuid.UUID `db:"id" json:"id"`
+	FromStatus string    `db:"from_status" json:"from_status"`
 }
 
-func (q *Queries) SetSettlementStatus(ctx context.Context, arg SetSettlementStatusParams) error {
-	_, err := q.db.Exec(ctx, setSettlementStatus, arg.Status, arg.ID)
-	return err
+// Changes status only from the expected one, so a stale request can't undo a newer answer.
+func (q *Queries) SetSettlementStatus(ctx context.Context, arg SetSettlementStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSettlementStatus, arg.ToStatus, arg.ID, arg.FromStatus)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertPool = `-- name: UpsertPool :one

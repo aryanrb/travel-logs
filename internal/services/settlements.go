@@ -371,8 +371,10 @@ func (s *SettlementService) Dispute(ctx context.Context, tripID, settlementID, u
 	if !mayAnswer(ctx, s.q, tripID, role, userID, st.ToUserID, st.Kind) {
 		return apperror.Forbidden("only the person who got the money can say it didn't arrive")
 	}
-	if err := s.q.SetSettlementStatus(ctx, models.SetSettlementStatusParams{ID: st.ID, Status: "disputed"}); err != nil {
+	if n, err := s.q.SetSettlementStatus(ctx, models.SetSettlementStatusParams{ID: st.ID, FromStatus: "pending", ToStatus: "disputed"}); err != nil {
 		return apperror.FromDB(err)
+	} else if n == 0 {
+		return apperror.Conflict("this payment was answered in the meantime")
 	}
 	if st.FromUserID != nil {
 		notify(ctx, s.q, notifyParams{UserID: *st.FromUserID, Type: "settlement_disputed", ActorID: &userID, TripID: &tripID, SubjectID: &st.ID})
@@ -397,8 +399,10 @@ func (s *SettlementService) Reask(ctx context.Context, tripID, settlementID, use
 	if st.RecordedBy != userID && (st.FromUserID == nil || *st.FromUserID != userID) {
 		return apperror.Forbidden("only the payer or whoever recorded it can ask again")
 	}
-	if err := s.q.SetSettlementStatus(ctx, models.SetSettlementStatusParams{ID: st.ID, Status: "pending"}); err != nil {
+	if n, err := s.q.SetSettlementStatus(ctx, models.SetSettlementStatusParams{ID: st.ID, FromStatus: "disputed", ToStatus: "pending"}); err != nil {
 		return apperror.FromDB(err)
+	} else if n == 0 {
+		return apperror.Conflict("this payment was answered in the meantime")
 	}
 	notifyPending(ctx, s.q, trip, st, userID)
 	return nil

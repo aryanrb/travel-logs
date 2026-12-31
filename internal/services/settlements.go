@@ -37,13 +37,33 @@ type balanceAgg struct {
 }
 
 // settlementStatus applies the confirm-on-receive rule: a settlement counts
-// (completed) only when recorded by the receiver or the trip owner (canComplete);
-// otherwise it is stored pending until confirmed, whatever was requested.
+// (completed) only when recorded by someone who may answer for the receiver
+// (canComplete); otherwise it is stored pending until confirmed, whatever was requested.
 func settlementStatus(requested string, canComplete bool) string {
 	if requested == "completed" && !canComplete {
 		return "pending"
 	}
 	return requested
+}
+
+// ownerAnswersFor reports whether the trip owner answers for a receiver who can't answer
+// themselves: an external party, or a user who isn't an accepted member of the trip.
+func ownerAnswersFor(ctx context.Context, q *models.Queries, tripID uuid.UUID, toUser *uuid.UUID) bool {
+	if toUser == nil {
+		return true
+	}
+	p, err := q.GetParticipantByTripUser(ctx, models.GetParticipantByTripUserParams{TripID: tripID, UserID: toUser})
+	return err != nil || p.Status != "accepted"
+}
+
+// mayAnswer reports whether userID may say a payment to (toUser, kind) arrived or didn't:
+// the receiver; for an ordinary repayment also the owner, when the receiver can't answer.
+// Pool contributions only by their receiver, the collector.
+func mayAnswer(ctx context.Context, q *models.Queries, tripID uuid.UUID, role string, userID uuid.UUID, toUser *uuid.UUID, kind string) bool {
+	if toUser != nil && *toUser == userID {
+		return true
+	}
+	return role == RoleOwner && kind != "contribution" && ownerAnswersFor(ctx, q, tripID, toUser)
 }
 
 func mkKey(userID, externalID *uuid.UUID) (partyKey, bool) {
@@ -230,11 +250,11 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 		}
 	}
 
-	// Money counts only once the receiver agrees it arrived: only the receiver or
-	// the trip owner may record a settlement completed (for the pool, only the
-	// collector). Anyone else's is stored pending, whatever was sent, until
-	// confirmed (core money rule).
-	canComplete := (role == RoleOwner && kind != "contribution") || (toUser != nil && *toUser == userID)
+	// Money counts only once the receiver agrees it arrived: only the receiver may
+	// record a settlement completed, or the owner for a receiver who can't answer
+	// (for the pool, only the collector). Anyone else's, the owner's own included,
+	// is stored pending, whatever was sent, until confirmed (core money rule).
+	canComplete := mayAnswer(ctx, qtx, tripID, role, userID, toUser, kind)
 	status = settlementStatus(status, canComplete)
 
 	st, err := qtx.InsertSettlement(ctx, models.InsertSettlementParams{
@@ -282,8 +302,8 @@ func (s *SettlementService) Create(ctx context.Context, tripID, userID uuid.UUID
 	return &st, nil
 }
 
-// Confirm marks a pending settlement completed. Allowed for the receiver and the
-// trip owner; a pool contribution only by its receiver, the collector.
+// Confirm marks a pending settlement completed. Allowed for the receiver, or the trip
+// owner when the receiver can't answer; a pool contribution only by the collector.
 func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, userID uuid.UUID) error {
 	role, _, err := requireViewer(ctx, s.q, tripID, userID)
 	if err != nil {
@@ -302,12 +322,11 @@ func (s *SettlementService) Confirm(ctx context.Context, tripID, settlementID, u
 	if st.Status != "pending" {
 		return apperror.Conflict("this settlement is not pending")
 	}
-	isReceiver := st.ToUserID != nil && *st.ToUserID == userID
-	if st.Kind == "contribution" && !isReceiver {
-		return apperror.Forbidden("only the collector can confirm payments into the pool")
-	}
-	if role != RoleOwner && !isReceiver {
-		return apperror.Forbidden("only the recipient or the trip owner can confirm this")
+	if !mayAnswer(ctx, s.q, tripID, role, userID, st.ToUserID, st.Kind) {
+		if st.Kind == "contribution" {
+			return apperror.Forbidden("only the collector can confirm payments into the pool")
+		}
+		return apperror.Forbidden("only the person who got the money can confirm this")
 	}
 	if err := s.q.ConfirmSettlement(ctx, settlementID); err != nil {
 		return apperror.FromDB(err)

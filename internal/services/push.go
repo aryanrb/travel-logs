@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -66,6 +67,9 @@ var pushServiceHosts = []string{
 	".notify.windows.com",        // Edge on Windows (WNS)
 }
 
+// Newer Chrome hands out FCM endpoints on numbered Google hosts (https://jmt17.google.com/fcm/send/...).
+var chromePushHost = regexp.MustCompile(`^jmt[0-9]+\.google\.com$`)
+
 // pushEndpointAllowed reports whether endpoint is https on a known push service host.
 func pushEndpointAllowed(endpoint string) bool {
 	u, err := url.Parse(endpoint)
@@ -75,6 +79,9 @@ func pushEndpointAllowed(endpoint string) bool {
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return false
+	}
+	if chromePushHost.MatchString(host) {
+		return true
 	}
 	for _, h := range pushServiceHosts {
 		if strings.HasPrefix(h, ".") {
